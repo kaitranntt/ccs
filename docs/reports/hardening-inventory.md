@@ -92,6 +92,7 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 |---|---:|
 | `src/web-server/services/codex-dashboard-service.ts` | 940 |
 | `src/glmt/glmt-proxy.ts` | 925 |
+| `src/proxy/transformers/request-transformer.ts` | 907 |
 | `src/cliproxy/accounts/registry.ts` | 898 |
 | `src/channels/official-channels-runtime.ts` | 867 |
 | `src/cliproxy/ai-providers/codex-reasoning-proxy.ts` | 865 |
@@ -99,7 +100,6 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 | `src/cliproxy/accounts/drain-order.ts` | 856 |
 | `src/web-server/usage/aggregator.ts` | 842 |
 | `src/cliproxy/quota/quota-fetcher-codex.ts` | 840 |
-| `src/proxy/transformers/request-transformer.ts` | 811 |
 | `src/web-server/routes/config-routes.ts` | 781 |
 | `src/commands/bar/install-subcommand.ts` | 777 |
 | `src/web-server/routes/account-routes.ts` | 770 |
