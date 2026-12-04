@@ -189,7 +189,7 @@ describe('ProxyRequestTransformer regressions', () => {
     ).toThrow('must start with tool_result blocks for pending tool_use ids');
   });
 
-  it('converts tool_result image blocks to text placeholders for OpenAI-compatible tool messages', () => {
+  it('forwards inline base64 tool_result images and keeps url images redacted', () => {
     const result = new ProxyRequestTransformer().transform({
       messages: [
         {
@@ -222,12 +222,124 @@ describe('ProxyRequestTransformer regressions', () => {
     expect(result.messages[1]).toEqual({
       role: 'tool',
       tool_call_id: 'toolu_1',
-      content:
-        'screenshot captured\n[tool_result image omitted: url image payload]\n[tool_result image omitted: image/png base64 payload]',
+      content: 'screenshot captured\n[tool_result image omitted: url image payload]',
     });
     expect(result.messages[1]?.content).not.toContain('https://storage.example.com');
     expect(result.messages[1]?.content).not.toContain('X-Amz-Signature');
     expect(result.messages[1]?.content).not.toContain('secret');
+
+    const imageMessage = result.messages[2];
+    expect(imageMessage?.role).toBe('user');
+    expect(imageMessage?.content).toEqual([
+      {
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,ZmFrZQ==' },
+      },
+    ]);
+    expect(JSON.stringify(result.messages)).not.toContain('X-Amz-Signature');
+    expect(JSON.stringify(result.messages)).not.toContain('secret');
+  });
+
+  it('does not forward tool_result images with non-image media types or unsafe schemes', () => {
+    const result = new ProxyRequestTransformer().transform({
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: {} }],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: [
+                { type: 'image', source: { type: 'base64', media_type: 'text/html', data: 'PGgxPg==' } },
+                { type: 'image', source: { type: 'base64', media_type: 'image/png', data: '' } },
+                { type: 'image', source: { type: 'url', url: 'file:///etc/passwd' } },
+                { type: 'image', source: { type: 'url', url: 'javascript:alert(1)' } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.messages[1]).toEqual({
+      role: 'tool',
+      tool_call_id: 'toolu_1',
+      content: [
+        '[tool_result image omitted: text/html base64 payload]',
+        '[tool_result image omitted: image/png base64 payload]',
+        '[tool_result image omitted: url image payload]',
+        '[tool_result image omitted: url image payload]',
+      ].join('\n'),
+    });
+    expect(result.messages).toHaveLength(2);
+  });
+
+  it('keeps a text marker on tool messages whose result only carried images', () => {
+    const result = new ProxyRequestTransformer().transform({
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: '/tmp/a.png' } }],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'ZmFrZQ==' } }],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.messages[1]).toEqual({
+      role: 'tool',
+      tool_call_id: 'toolu_1',
+      content: '[tool_result image attached to the following user message]',
+    });
+    expect(result.messages[2]).toEqual({
+      role: 'user',
+      content: [
+        {
+          type: 'image_url',
+          image_url: { url: 'data:image/png;base64,ZmFrZQ==' },
+        },
+      ],
+    });
+  });
+
+  it('keeps a text placeholder for tool_result images it cannot forward', () => {
+    const result = new ProxyRequestTransformer().transform({
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'vision', input: {} }],
+        },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: [{ type: 'image', source: { type: 'url' } }],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(result.messages[1]).toEqual({
+      role: 'tool',
+      tool_call_id: 'toolu_1',
+      content: '[tool_result image omitted: url image payload]',
+    });
+    expect(result.messages).toHaveLength(2);
   });
 
   it('rejects unsupported assistant blocks instead of silently dropping them', () => {
@@ -241,6 +353,31 @@ describe('ProxyRequestTransformer regressions', () => {
         ],
       })
     ).toThrow('type "server_tool_use" is not supported');
+  });
+
+  it('rejects top-level user images with unsafe schemes or non-string payloads', () => {
+    expect(() =>
+      new ProxyRequestTransformer().transform({
+        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'url', url: 'file:///etc/passwd' } }] }],
+      })
+    ).toThrow('must be a base64 or url image payload');
+
+    expect(() =>
+      new ProxyRequestTransformer().transform({
+        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'url', url: 'javascript:alert(1)' } }] }],
+      })
+    ).toThrow('must be a base64 or url image payload');
+
+    expect(() =>
+      new ProxyRequestTransformer().transform({
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 42 } }],
+          },
+        ],
+      })
+    ).toThrow('must be a base64 or url image payload');
   });
 
   it('translates url images and tool_choice while coalescing repeated turns', () => {

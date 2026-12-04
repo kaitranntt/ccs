@@ -727,6 +727,10 @@
           "loc": 925
         },
         {
+          "file": "src/proxy/transformers/request-transformer.ts",
+          "loc": 907
+        },
+        {
           "file": "src/cliproxy/accounts/registry.ts",
           "loc": 898
         },
@@ -753,10 +757,6 @@
         {
           "file": "src/cliproxy/quota/quota-fetcher-codex.ts",
           "loc": 840
-        },
-        {
-          "file": "src/proxy/transformers/request-transformer.ts",
-          "loc": 811
         },
         {
           "file": "src/web-server/routes/config-routes.ts",

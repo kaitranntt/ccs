@@ -200,24 +200,46 @@ function flattenTextContent(content: unknown, label: string): string {
     .join('\n');
 }
 
+interface ConvertedToolResultContent {
+  /** Textual `tool` message content accepted by every OpenAI-compatible upstream. */
+  text: string;
+  /**
+   * Image blocks found inside `tool_result.content`, as OpenAI `image_url` parts.
+   *
+   * OpenAI tool messages are text-only, so these cannot live on the `role: "tool"`
+   * message itself. They are forwarded in a follow-up `role: "user"` message instead
+   * of being dropped — dropping them silently removes every `Read` image result from
+   * the model's context.
+   */
+  images: OpenAIContentPart[];
+}
+
 /**
  * Convert tool_result content to OpenAI-compatible format.
  * Handles strings, arrays with text/image blocks, and error prefixing.
+ * Image blocks are returned separately so the caller can reattach them to a user
+ * message; only the text portion is serialized into the tool message.
  * Ported from openclaude's convertToolResultContent.
  */
-function convertToolResultContent(content: unknown, isError: boolean, label: string): string {
+function convertToolResultContent(
+  content: unknown,
+  isError: boolean,
+  label: string
+): ConvertedToolResultContent {
+  const images: OpenAIContentPart[] = [];
+  const parts: string[] = [];
+
   if (content === undefined) {
-    return '';
+    return { text: '', images };
   }
   if (typeof content === 'string') {
-    return isError ? `Error: ${content}` : content;
+    return { text: isError ? `Error: ${content}` : content, images };
   }
   if (!Array.isArray(content)) {
     const text = safeJsonStringify(content, '[unserializable content]');
-    return isError ? `Error: ${text}` : text;
+    return { text: isError ? `Error: ${text}` : text, images };
   }
 
-  const parts: string[] = [];
   for (const [index, block] of content.entries()) {
     const parsed = assertObject(block, `${label}[${index}]`);
 
@@ -227,6 +249,18 @@ function convertToolResultContent(content: unknown, isError: boolean, label: str
     }
 
     if (parsed.type === 'image') {
+      // Only inline base64 payloads are forwarded. `source.type === 'url'` is
+      // intentionally left as a placeholder: tool results are untrusted, and
+      // forwarding their URLs to a third-party upstream would leak presigned
+      // credentials (e.g. `X-Amz-Signature`) and allow unvalidated schemes such
+      // as `file://` or internal hosts. See 83c16e21 / 2c0f9c41.
+      const imagePart = toToolResultImagePart(parsed as unknown as AnthropicImageBlock);
+      if (imagePart) {
+        images.push(imagePart);
+        continue;
+      }
+      // Malformed image payloads keep the explicit marker instead of failing the
+      // whole request; the model should know an image was attached but unusable.
       const source =
         typeof parsed.source === 'object' && parsed.source !== null
           ? (parsed.source as Record<string, unknown>)
@@ -251,9 +285,15 @@ function convertToolResultContent(content: unknown, isError: boolean, label: str
 
   const text = parts.join('\n');
   if (!text) {
-    return isError ? 'Error:' : '';
+    if (images.length > 0) {
+      // Keep the tool message non-empty: several OpenAI-compatible backends reject
+      // an empty `role: "tool"` content when the result carried only an image.
+      const marker = '[tool_result image attached to the following user message]';
+      return { text: isError ? `Error: ${marker}` : marker, images };
+    }
+    return { text: isError ? 'Error:' : '', images };
   }
-  return isError ? `Error: ${text}` : text;
+  return { text: isError ? `Error: ${text}` : text, images };
 }
 
 function createFallbackToolId(messageIndex: number, blockIndex: number): string {
@@ -261,28 +301,80 @@ function createFallbackToolId(messageIndex: number, blockIndex: number): string 
 }
 
 function toImagePart(block: AnthropicImageBlock, label: string): OpenAIImagePart {
-  const source = block.source;
-  if (!source) {
+  if (!block.source) {
     throw new ValidationError(`${label}.source is missing`);
   }
+  const part = toOptionalImagePart(block);
+  if (!part) {
+    throw new ValidationError(`${label}.source must be a base64 or url image payload`);
+  }
+  return part;
+}
 
-  if (source.type === 'url' && source.url) {
+/** True when a base64 payload carries a non-empty `image/*` media type and data. */
+function isForwardableBase64Image(
+  source: AnthropicImageBlock['source']
+): source is NonNullable<AnthropicImageBlock['source']> {
+  return (
+    source?.type === 'base64' &&
+    typeof source.media_type === 'string' &&
+    source.media_type.startsWith('image/') &&
+    typeof source.data === 'string' &&
+    source.data.length > 0
+  );
+}
+
+/**
+ * Build an OpenAI `image_url` part for an inline base64 image.
+ * Returns `null` when the block has no payload this proxy can forward.
+ */
+function toBase64ImagePart(block: AnthropicImageBlock): OpenAIImagePart | null {
+  const source = block.source;
+  if (!isForwardableBase64Image(source)) {
+    return null;
+  }
+  return {
+    type: 'image_url',
+    image_url: {
+      url: `data:${source.media_type};base64,${source.data}`,
+    },
+  };
+}
+
+/**
+ * Build an OpenAI `image_url` part without throwing on unsupported sources.
+ * Returns `null` when the block has no payload this proxy can forward.
+ */
+function toOptionalImagePart(block: AnthropicImageBlock): OpenAIImagePart | null {
+  const source = block.source;
+  if (!source) {
+    return null;
+  }
+
+  if (
+    source.type === 'url' &&
+    typeof source.url === 'string' &&
+    (/^https?:\/\//i.test(source.url) || source.url.startsWith('data:image/'))
+  ) {
     return {
       type: 'image_url',
       image_url: { url: source.url },
     };
   }
 
-  if (source.type === 'base64' && source.media_type && source.data) {
-    return {
-      type: 'image_url',
-      image_url: {
-        url: `data:${source.media_type};base64,${source.data}`,
-      },
-    };
-  }
+  return toBase64ImagePart(block);
+}
 
-  throw new ValidationError(`${label}.source must be a base64 or url image payload`);
+/**
+ * Build an OpenAI `image_url` part for an image found inside a `tool_result`.
+ *
+ * Tool results are untrusted, so only inline base64 payloads are forwarded.
+ * URL sources stay omitted (see `convertToolResultContent`) to avoid leaking
+ * presigned credentials and passing unvalidated schemes or internal hosts to
+ * the upstream.
+ */
+function toToolResultImagePart(block: AnthropicImageBlock): OpenAIImagePart | null {
+  return toBase64ImagePart(block);
 }
 
 function isImageBlock(block: AnthropicContentBlock): block is AnthropicImageBlock {
@@ -556,15 +648,19 @@ function transformMessages(messagesValue: unknown): OpenAIMessage[] {
             );
           }
           resolvedToolUseIds.add(parsed.tool_use_id);
+          const toolResult = convertToolResultContent(
+            parsed.content,
+            parsed.is_error === true,
+            `messages[${messageIndex}].content[${blockIndex}].content`
+          );
           translatedMessages.push({
             role: 'tool',
             tool_call_id: parsed.tool_use_id,
-            content: convertToolResultContent(
-              parsed.content,
-              parsed.is_error === true,
-              `messages[${messageIndex}].content[${blockIndex}].content`
-            ),
+            content: toolResult.text,
           });
+          // OpenAI tool messages cannot carry image parts, so forward them in the
+          // follow-up user message once every tool_result has been resolved.
+          followUpParts.push(...toolResult.images);
           return;
         }
 
