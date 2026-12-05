@@ -17,6 +17,14 @@ const STALE_MS = 15 * 60_000
 
 const pool = atom({ plugin: 'ccs-pool', key: 'pool' } as const, null)
 
+// `/ccs-pool hide` and `/ccs-pool show`: the choice lives in $.store, which
+// outlives the session, so new sessions start the way the person left it.
+// Claude Code gives a mod no way to fold the band itself (its fold state is
+// read-only to plugins), so hidden means the mod draws no row at all.
+const hidden = atom({ plugin: 'ccs-pool', key: 'hidden' } as const, false)
+const HIDDEN_KEY = 'hidden'
+const COMMAND = 'ccs-pool'
+
 // ---------------------------------------------------------------------------
 // Parsing
 
@@ -215,14 +223,41 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const file = await $.env.get('CCS_SESSION_POOL_FILE')
     if (file && showRow) {
+      const stored = (await $.store.get(HIDDEN_KEY)) === true
+      await update($, hidden, () => stored)
+      await $.command.register({
+        name: COMMAND,
+        description: 'Show or hide the Claude pool usage row (remembered for new sessions)',
+        argumentHint: 'show | hide',
+      })
       void poll($, file)
       $.clock.every(POLL_MS, () => void poll($, file))
     }
     return next(e)
   })
 
+  on('command.run', { command: COMMAND }, async ($, e) => {
+    const arg = (e.args ?? '').trim().toLowerCase()
+    if (arg === 'hide' || arg === 'show') {
+      const isHidden = arg === 'hide'
+      await $.store.set(HIDDEN_KEY, isHidden)
+      await update($, hidden, () => isHidden)
+      return {
+        text: isHidden
+          ? 'Pool row hidden. New ccs claude sessions start hidden too; /ccs-pool show brings it back.'
+          : 'Pool row shown, in this and new ccs claude sessions.',
+        isTextDisplayOnly: true,
+      }
+    }
+    const isHidden = await read($, hidden)
+    return {
+      text: `Pool row is ${isHidden ? 'hidden' : 'shown'}. Use /ccs-pool show or /ccs-pool hide (remembered for new sessions).`,
+      isTextDisplayOnly: true,
+    }
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (!showRow || e.props.hasSurvey) return next(e)
+    if (!showRow || e.props.hasSurvey || (await read($, hidden))) return next(e)
     const current = await read($, pool)
     if (!current) return next(e)
     const lines = layoutPool(current, await $.clock.now(), e.props.bodyColumns)

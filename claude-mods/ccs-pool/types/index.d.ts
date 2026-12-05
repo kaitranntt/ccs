@@ -19,6 +19,6 @@ export type PoolFile = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'ccs-pool': { pool: PoolFile | null }
+    'ccs-pool': { pool: PoolFile | null; hidden: boolean }
   }
 }

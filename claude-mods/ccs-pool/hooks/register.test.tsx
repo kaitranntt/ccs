@@ -138,12 +138,23 @@ const bandProps = (bodyColumns: number) => ({
   scroll: { offset: 0, bodyRows: 9, contentRows: 0 },
 })
 
-test('draws the row above the prompt and follows the file as CCS rewrites it', async ($, on) => {
+/** Answers what a pool session asks of the engine; `store` stands for $.store across sessions. */
+function poolSession(on: Parameters<Parameters<typeof test>[1]>[1], store: Record<string, unknown>, file: () => string) {
   mock.env(on, { CCS_SESSION_POOL_FILE: FILE })
-  const clock = mock.clock(on, { now: NOW })
-  let file = poolFile()
-  on('fs.read', (_$, e) => (e.path === FILE ? { value: file } : { deny: 'ENOENT' }))
+  on('fs.read', (_$, e) => (e.path === FILE ? { value: file() } : { deny: 'ENOENT' }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('store.get', (_$, e) => ({ value: store[e.key] }))
+  on('store.set', (_$, e) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  })
+}
+
+test('draws the row above the prompt and follows the file as CCS rewrites it', async ($, on) => {
+  let file = poolFile()
+  poolSession(on, {}, () => file)
+  const clock = mock.clock(on, { now: NOW })
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.advance(1)
@@ -159,6 +170,43 @@ test('draws the row above the prompt and follows the file as CCS rewrites it', a
 
   await ui.redraw(bandProps(25))
   expect((await ui.find({ key: 'line-0' }))?.text).toBe('Pool  work 5h 100% (30m)')
+  await ui.unmount()
+})
+
+test('/ccs-pool hide hides the row and remembers it; /ccs-pool show brings it back', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  poolSession(on, store, () => poolFile())
+  const clock = mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(1)
+  const ui = await $.ui.mount({ ...BAND, props: bandProps(200) })
+  expect(await ui.find({ key: 'line-0' })).toBeDefined()
+
+  const hid = await $.command.run({ command: 'ccs-pool', args: 'hide' })
+  expect(hid.text).toContain('Pool row hidden')
+  expect(hid.isTextDisplayOnly).toBe(true)
+  expect(store.hidden).toBe(true)
+  await ui.redraw(bandProps(200))
+  expect(await ui.find({ key: 'line-0' })).toBeUndefined()
+
+  const status = await $.command.run({ command: 'ccs-pool', args: '' })
+  expect(status.text).toContain('Pool row is hidden')
+
+  const shown = await $.command.run({ command: 'ccs-pool', args: ' SHOW ' })
+  expect(shown.text).toContain('Pool row shown')
+  expect(store.hidden).toBe(false)
+  await ui.redraw(bandProps(200))
+  expect(await ui.find({ key: 'line-0' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a new session starts hidden when the last choice was /ccs-pool hide', async ($, on) => {
+  poolSession(on, { hidden: true }, () => poolFile())
+  const clock = mock.clock(on, { now: NOW })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(1)
+  const ui = await $.ui.mount({ ...BAND, props: bandProps(200) })
+  expect(await ui.find({ key: 'line-0' })).toBeUndefined()
   await ui.unmount()
 })
 
