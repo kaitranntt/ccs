@@ -128,14 +128,15 @@ const HEAD: Segment = { text: 'Pool  ', tone: 'dim' }
 const SEPARATOR: Segment = { text: ' │ ', tone: 'dim' }
 
 /**
- * The pool fitted to `columns`: one line with full, half or no bars; then one
- * line per account with full bars, half bars, no bars, and last without reset
- * times (which may still run past a very narrow width).
+ * The pool fitted to `columns`, keeping the bars as long as possible: one line
+ * with full or half bars; then one line per account with full bars, half bars,
+ * no bars, and last without reset times (which may still run past a very
+ * narrow width). Bars beat a single line: the band has rows to spare.
  */
 export function layoutPool(file: PoolFile, now: number, columns: number): Line[] {
   if (file.accounts.length === 0) return []
   const parts = (level: Level) => file.accounts.map(a => accountSegments(a, file.proxyOk, now, level))
-  for (const level of [0, 1, 2] as const) {
+  for (const level of [0, 1] as const) {
     const one: Line = [HEAD]
     parts(level).forEach((p, i) => {
       if (i > 0) one.push(SEPARATOR)

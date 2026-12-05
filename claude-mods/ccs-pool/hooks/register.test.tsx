@@ -65,15 +65,16 @@ test('one line with full bars when it fits; expired windows dropped; ~ for old n
   expect(tones).toEqual(['critical', 'ok', 'ok', 'ok'])
 })
 
-test('narrows step by step: half bars, no bars, then one account per line', () => {
+test('narrows step by step, keeping bars before a single line: half bars, then one account per line', () => {
   const full = lineWidth(lines(500)[0])
   const cases: Array<[number, number, string]> = [
-    [full, 1, '█████████░'],
+    [full, 1, '5h █████████░ 92%'],
     [full - 1, 1, '5h █████ 92%'],
-    [85, 1, 'alice 5h 92% (2h) · wk 58%'],
-    [84, 3, 'alice 5h █████████░ 92%'],
-    [62, 3, '█████'],
-    [40, 3, '5h 92% (2h)'],
+    [100, 3, 'alice 5h █████████░ 92% (2h) · wk ██████░░░░ 58%'],
+    [62, 3, '5h █████████░ 92%'],
+    [52, 3, '5h █████ 92% (2h)'],
+    [51, 3, '5h 92% (2h) · wk 58% (4d 4h)'],
+    [40, 3, '5h 92% (2h) · wk 58% (4d 4h)'],
     [20, 3, 'alice 5h 92% · wk 58%'],
   ]
   for (const [columns, count, contains] of cases) {
