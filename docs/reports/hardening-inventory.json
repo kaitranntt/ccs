@@ -1,10 +1,10 @@
 {
   "scope": "src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
   "syncFs": {
-    "totalOccurrences": 2655,
-    "filesAffected": 290,
-    "hotpathOccurrences": 1143,
-    "hotpathFilesAffected": 169,
+    "totalOccurrences": 2662,
+    "filesAffected": 291,
+    "hotpathOccurrences": 1150,
+    "hotpathFilesAffected": 170,
     "topHotpathFiles": [
       {
         "file": "src/management/shared-manager/diverged-file-adopter.ts",
@@ -575,8 +575,8 @@
     },
     "loggerCoverage": {
       "filesWithCreateLogger": 71,
-      "totalSourceFiles": 846,
-      "coverageRatio": 0.0839,
+      "totalSourceFiles": 847,
+      "coverageRatio": 0.0838,
       "subdomainsWithZeroCreateLogger": [
         "api",
         "bin",
@@ -640,7 +640,7 @@
           "withLogger": 9
         },
         {
-          "subdomain": "cliproxy/config",
+          "subdomain": "cliproxy/accounts",
           "count": 22,
           "withLogger": 0
         }
