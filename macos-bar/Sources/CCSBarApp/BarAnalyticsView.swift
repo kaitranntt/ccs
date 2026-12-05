@@ -248,6 +248,7 @@ struct BarAnalyticsView: View {
 
   /// Honest idle caption when there's no recent spend, folding in last-active.
   private var idleCaption: String {
+    if analytics.warming { return "Loading usage…" }
     let headline =
       analytics.daysSinceLastActivity.map { "No usage in \($0) days" } ?? "No usage in 30 days"
     if let lastActive { return "\(headline) · \(lastActive.lowercased())" }

@@ -107,6 +107,12 @@ export interface BarAnalytics {
   hasRecentData: boolean;
   /** ISO timestamp the payload was generated. */
   generatedAt: string;
+  /**
+   * True while the usage cache is still loading (cold start): the windows are
+   * zero-filled placeholders, not real usage. Clients should show a loading
+   * state and keep any figures they already have. Absent otherwise.
+   */
+  warming?: true;
 }
 
 // 30-day trailing window: gives a non-empty sparkline shape even when the last
