@@ -173,6 +173,23 @@ test('draws the row above the prompt and follows the file as CCS rewrites it', a
   await ui.unmount()
 })
 
+test('keeps the rows of mods beneath it in the band, such as cache-tax keepwarm', async ($, on) => {
+  poolSession(on, {}, () => poolFile())
+  const clock = mock.clock(on, { now: NOW })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(1)
+  const ui = await $.ui.mount({ ...BAND, props: bandProps(200) })
+  expect((await ui.find({ key: 'line-0' }))?.text).toContain('alice 5h')
+  expect(await ui.keepsBeneath()).toBe(true)
+
+  await $.command.run({ command: 'ccs-pool', args: 'hide' })
+  await ui.redraw(bandProps(200))
+  expect(await ui.find({ key: 'line-0' })).toBeUndefined()
+  expect(await ui.keepsBeneath()).toBe(true)
+  await ui.unmount()
+})
+
 test('/ccs-pool hide hides the row and remembers it; /ccs-pool show brings it back', async ($, on) => {
   const store: Record<string, unknown> = {}
   poolSession(on, store, () => poolFile())

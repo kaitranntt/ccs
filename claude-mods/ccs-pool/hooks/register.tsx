@@ -257,15 +257,19 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (!showRow || e.props.hasSurvey || (await read($, hidden))) return next(e)
+    // Draw what is beneath first and keep it: other mods (cache-tax, for one)
+    // share this band, and returning without it would hide their rows.
+    const rest = await next(e)
+    if (!showRow || e.props.hasSurvey || (await read($, hidden))) return rest
     const current = await read($, pool)
-    if (!current) return next(e)
+    if (!current) return rest
     const lines = layoutPool(current, await $.clock.now(), e.props.bodyColumns)
-    if (lines.length === 0) return next(e)
+    if (lines.length === 0) return rest
 
     const { Box, Text } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
+        {rest}
         {lines.map((line, i) => (
           <Box key={`line-${i}`}>
             {line.map((segment, j) => (
