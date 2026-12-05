@@ -180,7 +180,7 @@ export async function launchClaude(context: ClaudeLaunchContext): Promise<ChildP
       }
     : strippedEnv;
   // The bundled ccs-notices mod shows those alerts in-app (toast + status line);
-  // ccs-pool pins the pool's usage on a status line.
+  // ccs-pool draws the pool's usage in a row above the prompt.
   const sessionArgs = noticesFile
     ? [
         ...buildBundledModArgs(claudeCli, [

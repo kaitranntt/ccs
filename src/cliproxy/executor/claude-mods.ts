@@ -9,8 +9,9 @@
  * `ccs-notices` reads the session notices file (see accounts/session-notices)
  * and shows quota alerts as a toast and a status line entry.
  *
- * `ccs-pool` reads the session pool file (see accounts/session-pool) and pins
- * the Claude pool's live 5h / weekly usage per account on a status line.
+ * `ccs-pool` reads the session pool file (see accounts/session-pool) and draws
+ * the Claude pool's live 5h / weekly usage per account, with bars, in a row
+ * above the prompt.
  */
 
 import * as fs from 'node:fs';
