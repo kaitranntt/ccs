@@ -23,6 +23,7 @@ const pool = atom({ plugin: 'ccs-pool', key: 'pool' } as const, null)
 // read-only to plugins), so hidden means the mod draws no row at all.
 const hidden = atom({ plugin: 'ccs-pool', key: 'hidden' } as const, false)
 const HIDDEN_KEY = 'hidden'
+const PLUGIN = 'ccs-pool'
 const COMMAND = 'ccs-pool'
 
 // ---------------------------------------------------------------------------
@@ -281,5 +282,16 @@ export const register: Register = (on, options) => {
         ))}
       </Box>
     )
+  })
+
+  // Keep the pool row last in the band, under every other mod's row (cache-tax's
+  // keepwarm row, for one), whatever order the plugins loaded in. Rows are only
+  // moved, never copied or changed: the engine refuses a rewrite that alters one.
+  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
+    const rows = e.props.rows
+    const mine = rows.filter(row => row.plugin === PLUGIN)
+    if (mine.length === 0 || rows[rows.length - 1]?.plugin === PLUGIN) return next(e)
+    const others = rows.filter(row => row.plugin !== PLUGIN)
+    return next({ ...e, props: { ...e.props, rows: [...others, ...mine] } })
   })
 }
