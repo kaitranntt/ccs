@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { formatLeft, layoutPool, lineWidth, parsePool, type Line } from './register'
+import { formatLeft, formatLeftShort, layoutPool, lineWidth, parsePool, type Line } from './register'
 
 const FILE = '/tmp/ccs-pool-test.json'
 const NOW = Date.parse('2026-12-05T01:00:00Z')
@@ -65,25 +65,54 @@ test('one line with full bars when it fits; expired windows dropped; ~ for old n
   expect(tones).toEqual(['critical', 'ok', 'ok', 'ok'])
 })
 
-test('narrows step by step, keeping bars before a single line: half bars, then one account per line', () => {
+test('narrows step by step, keeping bars as long as possible', () => {
   const full = lineWidth(lines(500)[0])
   const cases: Array<[number, number, string]> = [
     [full, 1, '5h █████████░ 92%'],
     [full - 1, 1, '5h █████ 92%'],
     [100, 3, 'alice 5h █████████░ 92% (2h) · wk ██████░░░░ 58%'],
     [62, 3, '5h █████████░ 92%'],
-    [52, 3, '5h █████ 92% (2h)'],
-    [51, 3, '5h 92% (2h) · wk 58% (4d 4h)'],
+    [52, 3, '5h █████ 92% (2h) · wk ███░░ 58% (4d 4h)'],
+    [50, 3, '5h █████ 92% (2h) wk ███░░ 58% (4d 4h)'],
+    [47, 3, '5h █████ 92% (2h) wk ███░░ 58% (4d)'],
     [40, 3, '5h 92% (2h) · wk 58% (4d 4h)'],
-    [20, 3, 'alice 5h 92% · wk 58%'],
+    [35, 3, '5h 92% (2h) wk 58% (4d)'],
+    [20, 3, 'alice 5h 92% wk 58%'],
   ]
   for (const [columns, count, contains] of cases) {
     const out = lines(columns)
     expect(out.length).toBe(count)
     expect(text(out[0])).toContain(contains)
-    if (columns >= 40) expect(out.every(l => lineWidth(l) <= columns)).toBe(true)
+    if (columns >= 35) expect(out.every(l => lineWidth(l) <= columns)).toBe(true)
   }
   expect(text(lines(62)[1]).startsWith('      work ')).toBe(true)
+})
+
+test('a 62-column terminal (57 body columns) keeps half bars and reset times for a long name', () => {
+  const json = poolFile({
+    accounts: [
+      { name: 'alice.wonder', isDefault: false, fiveHour: { usedPercent: 29, resetAt: at(90) }, weekly: { usedPercent: 61, resetAt: at(6300) }, observedAt: at(-1), source: 'proxy' },
+      { name: 'work', isDefault: false, fiveHour: { usedPercent: 27, resetAt: at(90) }, weekly: { usedPercent: 11, resetAt: at(8900) }, observedAt: at(-1), source: 'proxy' },
+      { name: 'team', isDefault: true, fiveHour: null, weekly: { usedPercent: 19, resetAt: at(1500) }, observedAt: at(-300), source: 'probe' },
+    ],
+  })
+  const out = lines(57, json)
+  expect(out.map(text)).toEqual([
+    'Pool  alice.wonder 5h █░░░░ 29% (1h) wk ███░░ 61% (4d 9h)',
+    '      work 5h █░░░░ 27% (1h) wk █░░░░ 11% (6d 4h)',
+    '      team wk~ █░░░░ 19% (1d 1h)',
+  ])
+  expect(out.every(l => lineWidth(l) <= 57)).toBe(true)
+})
+
+test('short reset times keep the largest unit', () => {
+  const cases: Array<[number, string]> = [
+    [0, 'reset'],
+    [50 * 60_000, '50m'],
+    [(3 * 60 + 59) * 60_000, '3h'],
+    [(4 * 1440 + 23 * 60) * 60_000, '4d'],
+  ]
+  for (const [ms, want] of cases) expect(formatLeftShort(ms)).toBe(want)
 })
 
 test('a failed proxy read marks everything stale', () => {

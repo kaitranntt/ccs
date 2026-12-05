@@ -70,19 +70,51 @@ export function formatLeft(ms: number): string {
   return `${minutes % 60}m`
 }
 
+/** Shortest time left: the largest unit only ("4d", "3h", "50m"), or "reset". */
+export function formatLeftShort(ms: number): string {
+  if (ms <= 0) return 'reset'
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes >= 1440) return `${Math.floor(minutes / 1440)}d`
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h`
+  return `${minutes}m`
+}
+
 function tone(percent: number): Tone {
   return percent >= 90 ? 'critical' : percent >= 75 ? 'warn' : 'ok'
 }
 
-// Level 0: 10-cell bars; 1: 5-cell bars; 2: no bars; 3: no bars, no reset times.
-type Level = 0 | 1 | 2 | 3
+/** How much one layout step shows: bar cells, reset times, and the gap between 5h and wk. */
+type Style = { cells: 10 | 5 | 0; resets: 'full' | 'short' | 'none'; gap: ' · ' | ' ' }
+
+const DOT = ' \u00b7 ' as const
+
+/** Steps for a single line: the pool fits on one line only with bars. */
+const ONE_LINE: readonly Style[] = [
+  { cells: 10, resets: 'full', gap: DOT },
+  { cells: 5, resets: 'full', gap: DOT },
+]
+
+/**
+ * Steps for one account per line, from most to least: full bars, half bars,
+ * half bars with a tighter gap, half bars with short reset times, then no
+ * bars, and last no reset times (which may still run past a very narrow width).
+ */
+const PER_ACCOUNT: readonly Style[] = [
+  { cells: 10, resets: 'full', gap: DOT },
+  { cells: 5, resets: 'full', gap: DOT },
+  { cells: 5, resets: 'full', gap: ' ' },
+  { cells: 5, resets: 'short', gap: ' ' },
+  { cells: 0, resets: 'full', gap: DOT },
+  { cells: 0, resets: 'short', gap: ' ' },
+  { cells: 0, resets: 'none', gap: ' ' },
+]
 
 function windowSegments(
   label: string,
   w: PoolWindow | null,
   mark: string,
   now: number,
-  level: Level,
+  style: Style,
 ): Segment[] | null {
   if (!w) return null
   const resetMs = w.resetAt ? Date.parse(w.resetAt) : NaN
@@ -90,31 +122,31 @@ function windowSegments(
   if (Number.isFinite(resetMs) && resetMs <= now) return null
   const t = tone(w.usedPercent)
   const out: Segment[] = [{ text: `${label}${mark} `, tone: 'dim' }]
-  if (level < 2) {
-    const cells = level === 0 ? 10 : 5
-    const filled = Math.round((Math.min(100, Math.max(0, w.usedPercent)) * cells) / 100)
-    out.push({ text: '█'.repeat(filled), tone: t })
-    out.push({ text: `${'░'.repeat(cells - filled)} `, tone: 'dim' })
+  if (style.cells > 0) {
+    const filled = Math.round((Math.min(100, Math.max(0, w.usedPercent)) * style.cells) / 100)
+    out.push({ text: '\u2588'.repeat(filled), tone: t })
+    out.push({ text: `${'\u2591'.repeat(style.cells - filled)} `, tone: 'dim' })
   }
   out.push({ text: `${w.usedPercent}%`, tone: t })
-  if (level < 3 && Number.isFinite(resetMs)) {
-    out.push({ text: ` (${formatLeft(resetMs - now)})`, tone: 'dim' })
+  if (style.resets !== 'none' && Number.isFinite(resetMs)) {
+    const left = style.resets === 'full' ? formatLeft(resetMs - now) : formatLeftShort(resetMs - now)
+    out.push({ text: ` (${left})`, tone: 'dim' })
   }
   return out
 }
 
-function accountSegments(account: PoolAccount, proxyOk: boolean, now: number, level: Level): Segment[] {
+function accountSegments(account: PoolAccount, proxyOk: boolean, now: number, style: Style): Segment[] {
   const observedMs = account.observedAt ? Date.parse(account.observedAt) : NaN
   const fresh = proxyOk && Number.isFinite(observedMs) && now - observedMs <= STALE_MS
   const mark = fresh ? '' : '~'
   const windows = [
-    windowSegments('5h', account.fiveHour, mark, now, level),
-    windowSegments('wk', account.weekly, mark, now, level),
+    windowSegments('5h', account.fiveHour, mark, now, style),
+    windowSegments('wk', account.weekly, mark, now, style),
   ].filter((w): w is Segment[] => w !== null)
   const out: Segment[] = [{ text: `${account.name} `, tone: 'plain' }]
   if (windows.length === 0) return [...out, { text: 'n/a', tone: 'dim' }]
   windows.forEach((w, i) => {
-    if (i > 0) out.push({ text: ' · ', tone: 'dim' })
+    if (i > 0) out.push({ text: style.gap, tone: 'dim' })
     out.push(...w)
   })
   return out
@@ -125,20 +157,19 @@ export function lineWidth(line: Line): number {
 }
 
 const HEAD: Segment = { text: 'Pool  ', tone: 'dim' }
-const SEPARATOR: Segment = { text: ' │ ', tone: 'dim' }
+const SEPARATOR: Segment = { text: ' \u2502 ', tone: 'dim' }
 
 /**
  * The pool fitted to `columns`, keeping the bars as long as possible: one line
- * with full or half bars; then one line per account with full bars, half bars,
- * no bars, and last without reset times (which may still run past a very
- * narrow width). Bars beat a single line: the band has rows to spare.
+ * with full or half bars, else one line per account through PER_ACCOUNT's
+ * steps. Bars beat a single line: the band has rows to spare.
  */
 export function layoutPool(file: PoolFile, now: number, columns: number): Line[] {
   if (file.accounts.length === 0) return []
-  const parts = (level: Level) => file.accounts.map(a => accountSegments(a, file.proxyOk, now, level))
-  for (const level of [0, 1] as const) {
+  const parts = (style: Style) => file.accounts.map(a => accountSegments(a, file.proxyOk, now, style))
+  for (const style of ONE_LINE) {
     const one: Line = [HEAD]
-    parts(level).forEach((p, i) => {
+    parts(style).forEach((p, i) => {
       if (i > 0) one.push(SEPARATOR)
       one.push(...p)
     })
@@ -146,8 +177,8 @@ export function layoutPool(file: PoolFile, now: number, columns: number): Line[]
   }
   const indent: Segment = { text: ' '.repeat([...HEAD.text].length), tone: 'dim' }
   let lines: Line[] = []
-  for (const level of [0, 1, 2, 3] as const) {
-    lines = parts(level).map((p, i) => [i === 0 ? HEAD : indent, ...p])
+  for (const style of PER_ACCOUNT) {
+    lines = parts(style).map((p, i) => [i === 0 ? HEAD : indent, ...p])
     if (lines.every(l => lineWidth(l) <= columns)) break
   }
   return lines
