@@ -614,17 +614,29 @@ export function createBarRouter(deps: BarRouterDeps): Router {
    * into today / 7-day / 30-day spend, a 30-day sparkline, top models, and a
    * per-surface breakdown. Reads the dashboard's stale-while-revalidate caches so
    * recent activity shows even when the CLIProxy snapshot is frozen by a restart.
-   * Both loads are bounded so a slow read can't stall the menu; on miss the
-   * windows degrade to empty rather than failing the payload.
+   * Both loads are bounded so a slow read can't stall the menu. When the daily
+   * load misses its deadline (a cold usage cache: the first load rescans every
+   * source, which takes seconds), the payload says `warming: true` instead of
+   * passing zeros off as real usage; the windows stay zero-filled only so older
+   * clients keep decoding the shape. The load keeps running and the next poll
+   * gets real numbers. A load that fails still degrades to empty windows.
    */
   router.get('/analytics', async (_req: Request, res: Response): Promise<void> => {
     try {
       const [daily, hourly] = await Promise.all([
-        withTimeout(deps.loadDailyUsage(), SIDELOAD_TIMEOUT_MS).catch(() => [] as DailyUsage[]),
-        withTimeout(deps.loadHourlyUsage(), SIDELOAD_TIMEOUT_MS).catch(() => [] as HourlyUsage[]),
+        // A failed load resolves to [] before the deadline race, so only a load
+        // that is still running reaches the deadline as null (warming).
+        withTimeout(
+          deps.loadDailyUsage().catch(() => [] as DailyUsage[]),
+          SIDELOAD_TIMEOUT_MS
+        ),
+        withTimeout(
+          deps.loadHourlyUsage().catch(() => [] as HourlyUsage[]),
+          SIDELOAD_TIMEOUT_MS
+        ),
       ]);
       const analytics = computeBarAnalyticsFromDaily(daily ?? [], hourly ?? [], new Date());
-      res.json(analytics);
+      res.json(daily === null ? { ...analytics, warming: true } : analytics);
     } catch (err) {
       const e = err as Error;
       logger.error('bar.analytics_failed', 'Failed to compute bar analytics payload', {

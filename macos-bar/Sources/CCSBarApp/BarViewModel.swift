@@ -385,7 +385,12 @@ final class BarViewModel: ObservableObject {
     // Analytics is a best-effort side-load: a failure here must never blank the
     // glance or flip us offline. Keep the last-known analytics on error.
     if let fresh = try? await client.analytics() {
-      analytics = fresh
+      // A warming payload holds placeholder zeros while the server loads its
+      // usage cache: keep the figures already shown, and only show the
+      // loading state when there are none yet.
+      if !fresh.warming || analytics == nil {
+        analytics = fresh
+      }
     }
 
     evaluateAlerts()

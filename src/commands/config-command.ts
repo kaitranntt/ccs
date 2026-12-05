@@ -62,6 +62,8 @@ interface ConfigCommandDependencies {
   getPort: typeof getPort;
   openBrowser: typeof open;
   startServer: typeof startServer;
+  /** Optional so callers that inject their own deps (tests) never warm real usage data. */
+  prewarmUsageCache?: () => Promise<unknown>;
   setupGracefulShutdown: typeof setupGracefulShutdown;
   ensureCliproxyService: typeof ensureCliproxyService;
   isRunningUnderSupervisord?: typeof isRunningUnderSupervisord;
@@ -80,6 +82,11 @@ const defaultConfigCommandDependencies: ConfigCommandDependencies = {
   getPort,
   openBrowser: open,
   startServer,
+  // Lazy: the usage aggregator is only needed once a dashboard is running.
+  prewarmUsageCache: async () => {
+    const { prewarmUsageCache } = await import('../web-server/usage/aggregator');
+    return prewarmUsageCache();
+  },
   setupGracefulShutdown,
   ensureCliproxyService,
   isRunningUnderSupervisord,
@@ -192,6 +199,11 @@ export async function handleConfigCommand(
     }
 
     const { server, wss, cleanup } = await deps.startServer(serverOptions);
+
+    // Load the usage cache in the background, so the first analytics or menu bar
+    // request finds it instead of waiting on a full rescan (several seconds).
+    // prewarmUsageCache reports its own failure; the dashboard runs regardless.
+    void deps.prewarmUsageCache?.().catch(() => {});
 
     // Setup graceful shutdown
     deps.setupGracefulShutdown(server, wss, cleanup);

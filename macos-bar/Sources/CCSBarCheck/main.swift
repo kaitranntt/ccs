@@ -334,6 +334,21 @@ do {
   check(a.hasRecentData == false, "analytics decodes hasRecentData (false on idle)")
   // bySurface absent from JSON → defaults to empty array (resilient decoding).
   check(a.bySurface.isEmpty, "analytics bySurface defaults to [] when absent from payload")
+  // warming absent from JSON (older backend) -> false.
+  check(a.warming == false, "analytics warming defaults to false when absent from payload")
+}
+
+// A cold-cache payload: zero-filled windows flagged as placeholders.
+let warmingJSON = """
+{"today":{"cost":0,"requests":0},"last7d":{"cost":0,"requests":0},
+"last30d":{"cost":0,"requests":0},"allTime":{"cost":0,"requests":0},
+"byDay":[\(buildByDayJSON(count: 30))],"topModels":[],"topModelsWindow":"all",
+"hasRecentData":false,"generatedAt":"2026-06-08T13:00:00.000Z","warming":true}
+""".data(using: .utf8)!
+do {
+  let a = try JSONDecoder().decode(BarAnalytics.self, from: warmingJSON)
+  check(a.warming == true, "analytics decodes warming flag")
+  check(a.allTime.requests == 0, "warming payload keeps the zero-filled shape")
 }
 
 // MARK: BarAnalyticsSurface decoding
