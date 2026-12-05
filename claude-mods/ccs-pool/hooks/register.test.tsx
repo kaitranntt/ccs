@@ -247,3 +247,45 @@ test('draws nothing when the row is turned off', { options: { show_row: false } 
   expect(await ui.find({ key: 'line-0' })).toBeUndefined()
   await ui.unmount()
 })
+
+const LIST = { plugin: 'ccs-pool', surface: 'terminal', component: 'AbovePromptList' } as const
+const row = (plugin: string, text: string) => ({ plugin, tree: { type: 'Text', props: {}, children: [text] } }) as const
+const listProps = (rows: ReturnType<typeof row>[]) => ({
+  rows,
+  hasSurvey: false,
+  isCollapsed: false,
+  isWorking: false,
+  maxRows: 10,
+  bodyColumns: 120,
+  scroll: { offset: 0, bodyRows: 9, contentRows: 0 },
+})
+/** Every Text in the drawn band, top to bottom. */
+async function bandTexts(ui: { drawn: () => Promise<unknown> }) {
+  const out: string[] = []
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return
+    const el = node as { type?: string; children?: unknown }
+    const kids = el.children
+    const list = Array.isArray(kids) ? kids : kids === undefined ? [] : [kids]
+    if (el.type === 'Text') out.push(list.filter(k => typeof k === 'string').join(''))
+    list.forEach(walk)
+  }
+  walk(await ui.drawn())
+  return out.filter(t => t.length > 0)
+}
+
+test('moves the pool row below every other row in the band', async ($, on) => {
+  mock.env(on, {})
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({
+    ...LIST,
+    props: listProps([row('ccs-pool', 'pool row'), row('cache-tax', 'cache-tax row'), row('other', 'other row')]),
+  })
+  expect(await bandTexts(ui)).toEqual(['cache-tax row', 'other row', 'pool row'])
+
+  await ui.redraw(listProps([row('cache-tax', 'cache-tax row')]))
+  expect(await bandTexts(ui)).toEqual(['cache-tax row'])
+  await ui.unmount()
+})
