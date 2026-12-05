@@ -1,0 +1,13 @@
+{
+  "name": "ccs-pool",
+  "version": "0.1.0",
+  "description": "Shows the live 5h and weekly usage of every account in the CCS Claude pool on a status line",
+  "userConfig": {
+    "status_line": {
+      "type": "boolean",
+      "title": "Claude pool usage status line",
+      "description": "Keep the Claude pool's usage (5h and weekly per account) on a status line under the prompt. Off hides it, which saves a row on small screens.",
+      "default": true
+    }
+  }
+}

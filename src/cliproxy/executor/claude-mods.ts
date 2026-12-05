@@ -8,6 +8,9 @@
  *
  * `ccs-notices` reads the session notices file (see accounts/session-notices)
  * and shows quota alerts as a toast and a status line entry.
+ *
+ * `ccs-pool` reads the session pool file (see accounts/session-pool) and pins
+ * the Claude pool's live 5h / weekly usage per account on a status line.
  */
 
 import * as fs from 'node:fs';
@@ -16,6 +19,7 @@ import { getCcsDir } from '../../utils/config-manager';
 import { getClaudeCliVersion, isClaudeCliVersionAtLeast } from '../../utils/claude-detector';
 
 export const SESSION_NOTICES_MOD = 'ccs-notices';
+export const SESSION_POOL_MOD = 'ccs-pool';
 
 /**
  * Oldest Claude Code release whose changelog shows hooks-module plugins
@@ -102,17 +106,28 @@ export function getCachedClaudeCliVersion(
 }
 
 /**
- * `--plugin-dir` args that load the ccs-notices mod, or [] when the package
- * lacks it or the Claude CLI is too old (or its version can't be read).
+ * `--plugin-dir` args that load the named bundled mods, or [] when the package
+ * lacks all of them or the Claude CLI is too old (or its version can't be read).
  */
+export function buildBundledModArgs(
+  claudeCli: string,
+  mods: string[],
+  options: { readVersion?: () => string | null; packageRoot?: string } = {}
+): string[] {
+  const modDirs = mods
+    .map((name) => getBundledClaudeModDir(name, options.packageRoot))
+    .filter((dir): dir is string => dir !== null);
+  if (modDirs.length === 0) return [];
+  const version = getCachedClaudeCliVersion(claudeCli, options.readVersion);
+  return isClaudeCliVersionAtLeast(version, MIN_CLAUDE_MODS_VERSION)
+    ? modDirs.flatMap((dir) => ['--plugin-dir', dir])
+    : [];
+}
+
+/** `--plugin-dir` args that load the ccs-notices mod (see buildBundledModArgs). */
 export function buildSessionNoticesModArgs(
   claudeCli: string,
   options: { readVersion?: () => string | null; packageRoot?: string } = {}
 ): string[] {
-  const modDir = getBundledClaudeModDir(SESSION_NOTICES_MOD, options.packageRoot);
-  if (!modDir) return [];
-  const version = getCachedClaudeCliVersion(claudeCli, options.readVersion);
-  return isClaudeCliVersionAtLeast(version, MIN_CLAUDE_MODS_VERSION)
-    ? ['--plugin-dir', modDir]
-    : [];
+  return buildBundledModArgs(claudeCli, [SESSION_NOTICES_MOD], options);
 }
