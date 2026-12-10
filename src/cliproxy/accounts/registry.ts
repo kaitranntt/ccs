@@ -26,6 +26,7 @@ import {
   deleteTokenFile,
   listRecoverableTokenFiles,
 } from './token-file-ops';
+import { preservePausedTokenMetadataAndMove } from './paused-token-metadata';
 import { buildEmailBackedAccountId, buildEmailBackedNickname } from './email-account-identity';
 
 /** Default registry structure */
@@ -620,6 +621,16 @@ export function registerAccount(
 
     const isFirstAccount = Object.keys(providerAccounts.accounts).length === 0;
     const existingAccount = providerAccounts.accounts[accountId];
+    const wasPaused = Boolean(existingAccount?.paused);
+
+    if (wasPaused) {
+      preservePausedTokenMetadataAndMove(
+        provider,
+        existingAccount?.tokenFile || tokenFile,
+        tokenFile
+      );
+    }
+
     const accountMeta: Omit<AccountInfo, 'id' | 'provider' | 'isDefault'> = {
       email,
       nickname: accountNickname,
@@ -627,6 +638,12 @@ export function registerAccount(
       createdAt: existingAccount?.createdAt || new Date().toISOString(),
       lastUsedAt: new Date().toISOString(),
       tier: existingAccount?.tier,
+      ...(wasPaused
+        ? {
+            paused: true,
+            pausedAt: existingAccount?.pausedAt || new Date().toISOString(),
+          }
+        : {}),
     };
 
     if (provider === 'agy' && projectId) {
@@ -650,6 +667,12 @@ export function registerAccount(
       lastUsedAt: providerAccounts.accounts[accountId].lastUsedAt,
       projectId: providerAccounts.accounts[accountId].projectId,
       tier: providerAccounts.accounts[accountId].tier,
+      ...(providerAccounts.accounts[accountId].paused
+        ? {
+            paused: true,
+            pausedAt: providerAccounts.accounts[accountId].pausedAt,
+          }
+        : {}),
     };
   });
   // Re-apply stored drain order priorities after registering or re-authenticating an account,

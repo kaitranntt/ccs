@@ -6,12 +6,12 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 
 | Metric | Value |
 |---|---:|
-| Sync fs occurrences (all) | 2655 |
-| Sync fs files affected (all) | 290 |
-| Sync fs occurrences (runtime hotpaths) | 1143 |
-| Sync fs files affected (runtime hotpaths) | 169 |
-| Legacy shim markers | 469 |
-| Legacy shim files affected | 188 |
+| Sync fs occurrences (all) | 2689 |
+| Sync fs files affected (all) | 292 |
+| Sync fs occurrences (runtime hotpaths) | 1156 |
+| Sync fs files affected (runtime hotpaths) | 170 |
+| Legacy shim markers | 470 |
+| Legacy shim files affected | 189 |
 
 ## Top Runtime Hotpath Sync fs Files
 
@@ -61,7 +61,7 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 | typed-error adoption (P4 locked subdomains) | 93.3% (28/30), target 40% |
 | hotpath console.error/warn occurrences | 268 (594 total, 326 CLI-UX exempt) |
 | hotpath console.error/warn files | 83 |
-| files with createLogger | 71/846 |
+| files with createLogger | 71/847 |
 | subdomains with zero createLogger | 14 (api, bin, channels, cliproxy, cliproxy/accounts, cliproxy/binary, cliproxy/config, cliproxy/management, cliproxy/model-catalog-data, cliproxy/types, config, dispatcher, shared, types) |
 | files > 400 LOC | 87 |
 | files > 600 LOC | 33 |
@@ -92,8 +92,8 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 |---|---:|
 | `src/web-server/services/codex-dashboard-service.ts` | 940 |
 | `src/glmt/glmt-proxy.ts` | 925 |
+| `src/cliproxy/accounts/registry.ts` | 921 |
 | `src/proxy/transformers/request-transformer.ts` | 907 |
-| `src/cliproxy/accounts/registry.ts` | 898 |
 | `src/channels/official-channels-runtime.ts` | 867 |
 | `src/cliproxy/ai-providers/codex-reasoning-proxy.ts` | 865 |
 | `src/web-server/usage/handlers.ts` | 861 |

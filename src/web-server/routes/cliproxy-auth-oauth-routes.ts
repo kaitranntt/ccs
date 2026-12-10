@@ -288,10 +288,12 @@ export function registerCliproxyAuthOAuthRoutes(router: Router): void {
       });
 
       if (account) {
-        try {
-          await ensureManagedModelPrefixes([account.provider]);
-        } catch {
-          // Keep OAuth success path non-fatal when prefix repair cannot run.
+        if (!account.paused) {
+          try {
+            await ensureManagedModelPrefixes([account.provider]);
+          } catch {
+            // Keep OAuth success path non-fatal when prefix repair cannot run.
+          }
         }
 
         res.json({

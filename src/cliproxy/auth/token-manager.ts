@@ -601,7 +601,9 @@ export function registerAccountFromToken(
       selectedCandidate.projectId
     );
 
-    uploadTokenToRemoteAsync(selectedCandidate.filePath, verbose);
+    if (!account.paused) {
+      uploadTokenToRemoteAsync(selectedCandidate.filePath, verbose);
+    }
     return account;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -33,6 +33,7 @@ export interface AuthAccountSummary {
   nickname?: string;
   provider: CLIProxyProvider;
   isDefault: boolean;
+  paused?: boolean;
 }
 
 const pendingManualAuthState = new Map<string, PendingManualAuthState>();
@@ -179,6 +180,7 @@ export function formatAuthAccountSummary(account: {
   nickname?: string;
   provider: CLIProxyProvider;
   isDefault: boolean;
+  paused?: boolean;
 }): AuthAccountSummary {
   return {
     id: account.id,
@@ -186,6 +188,7 @@ export function formatAuthAccountSummary(account: {
     nickname: account.nickname,
     provider: account.provider,
     isDefault: account.isDefault,
+    ...(account.paused ? { paused: true } : {}),
   };
 }
 
@@ -207,7 +210,7 @@ export async function finalizeAccountRegistration(options: {
     return null;
   }
 
-  if (options.repairManagedPrefixes !== false) {
+  if (options.repairManagedPrefixes !== false && !account.paused) {
     try {
       await ensureManagedModelPrefixes([account.provider]);
     } catch {
