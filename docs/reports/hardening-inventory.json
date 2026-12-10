@@ -1,8 +1,8 @@
 {
   "scope": "src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
   "syncFs": {
-    "totalOccurrences": 2696,
-    "filesAffected": 293,
+    "totalOccurrences": 2704,
+    "filesAffected": 294,
     "hotpathOccurrences": 1163,
     "hotpathFilesAffected": 171,
     "topHotpathFiles": [
@@ -574,15 +574,14 @@
       "targetRatio": 0.4
     },
     "loggerCoverage": {
-      "filesWithCreateLogger": 71,
+      "filesWithCreateLogger": 72,
       "totalSourceFiles": 848,
-      "coverageRatio": 0.0837,
+      "coverageRatio": 0.0849,
       "subdomainsWithZeroCreateLogger": [
         "api",
         "bin",
         "channels",
         "cliproxy",
-        "cliproxy/accounts",
         "cliproxy/binary",
         "cliproxy/config",
         "cliproxy/management",
@@ -642,7 +641,7 @@
         {
           "subdomain": "cliproxy/accounts",
           "count": 23,
-          "withLogger": 0
+          "withLogger": 1
         }
       ]
     },

@@ -6,8 +6,8 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 
 | Metric | Value |
 |---|---:|
-| Sync fs occurrences (all) | 2696 |
-| Sync fs files affected (all) | 293 |
+| Sync fs occurrences (all) | 2704 |
+| Sync fs files affected (all) | 294 |
 | Sync fs occurrences (runtime hotpaths) | 1163 |
 | Sync fs files affected (runtime hotpaths) | 171 |
 | Legacy shim markers | 470 |
@@ -61,8 +61,8 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 | typed-error adoption (P4 locked subdomains) | 93.3% (28/30), target 40% |
 | hotpath console.error/warn occurrences | 268 (594 total, 326 CLI-UX exempt) |
 | hotpath console.error/warn files | 83 |
-| files with createLogger | 71/848 |
-| subdomains with zero createLogger | 14 (api, bin, channels, cliproxy, cliproxy/accounts, cliproxy/binary, cliproxy/config, cliproxy/management, cliproxy/model-catalog-data, cliproxy/types, config, dispatcher, shared, types) |
+| files with createLogger | 72/848 |
+| subdomains with zero createLogger | 13 (api, bin, channels, cliproxy, cliproxy/binary, cliproxy/config, cliproxy/management, cliproxy/model-catalog-data, cliproxy/types, config, dispatcher, shared, types) |
 | files > 400 LOC | 87 |
 | files > 600 LOC | 33 |
 

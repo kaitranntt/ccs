@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import {
   POOL_AUTH_PAUSE_MS,
+  POOL_MIN_ACCOUNTS,
+  prepareSessionPoolFile,
   buildPoolSnapshot,
   createPoolReader,
   poolDisplayName,
@@ -284,5 +289,77 @@ describe('createPoolReader', () => {
     release();
     await first;
     expect(calls).toBe(1);
+  });
+});
+
+describe('prepareSessionPoolFile', () => {
+  type Entry = { level: string; event: string; message: string; context?: Record<string, unknown> };
+  function capture() {
+    const entries: Entry[] = [];
+    return {
+      entries,
+      log: {
+        info: (event: string, message: string, context?: Record<string, unknown>) =>
+          entries.push({ level: 'info', event, message, context }),
+        warn: (event: string, message: string, context?: Record<string, unknown>) =>
+          entries.push({ level: 'warn', event, message, context }),
+      },
+    };
+  }
+
+  it('logs active, total and needed when too few accounts are active', () => {
+    const { entries, log } = capture();
+    const ccsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
+    const file = prepareSessionPoolFile({
+      accounts: [{ paused: false }, { paused: true }, { paused: true }],
+      ccsDir,
+      log,
+    });
+    expect(file).toBeNull();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].event).toBe('session_pool.skipped');
+    expect(entries[0].message).toBe('No pool row: 1 of 3 Claude accounts active, 2 needed.');
+    expect(entries[0].context).toEqual({
+      reason: 'too_few_accounts',
+      active: 1,
+      total: 3,
+      paused: 2,
+      needed: POOL_MIN_ACCOUNTS,
+    });
+    expect(fs.existsSync(path.join(ccsDir, 'cache', 'session-pool'))).toBe(false);
+    fs.rmSync(ccsDir, { recursive: true, force: true });
+  });
+
+  it('logs the error when the pool folder cannot be created', () => {
+    const { entries, log } = capture();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
+    const ccsDir = path.join(root, 'not-a-folder');
+    fs.writeFileSync(ccsDir, 'x');
+    const file = prepareSessionPoolFile({
+      accounts: [{ paused: false }, { paused: false }],
+      ccsDir,
+      log,
+    });
+    expect(file).toBeNull();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].level).toBe('warn');
+    expect(entries[0].context?.reason).toBe('file_error');
+    expect(String(entries[0].context?.error)).not.toBe('');
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('returns the snapshot path and logs nothing when the pool is ready', () => {
+    const { entries, log } = capture();
+    const ccsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
+    const file = prepareSessionPoolFile({
+      accounts: [{ paused: false }, { paused: false }, { paused: true }],
+      ccsDir,
+      log,
+      pid: 42,
+      now: 1000,
+    });
+    expect(file).toBe(path.join(ccsDir, 'cache', 'session-pool', '42-1000.json'));
+    expect(entries).toHaveLength(0);
+    fs.rmSync(ccsDir, { recursive: true, force: true });
   });
 });

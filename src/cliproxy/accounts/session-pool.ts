@@ -22,6 +22,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { getCcsDir } from '../../utils/config-manager';
+import { createLogger } from '../../services/logging';
 import { getProviderAccounts } from './account-manager';
 import type { AccountInfo } from './types';
 import { readClaudeProbeState } from '../quota/quota-fetcher-claude-probe-state';
@@ -38,6 +39,8 @@ export const POOL_AUTH_PAUSE_MS = 30 * 60_000;
 /** A pool line needs at least this many active (not paused) Claude accounts. */
 export const POOL_MIN_ACCOUNTS = 2;
 const LEFTOVER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const logger = createLogger('cliproxy:session-pool');
 
 export interface PoolWindow {
   /** 0-100 (can exceed 100 when the upstream reports overuse). */
@@ -268,20 +271,69 @@ function removeLeftoverPoolFiles(dir: string): void {
 
 let active: { file: string; timer: ReturnType<typeof setInterval> } | null = null;
 
+export interface SessionPoolFileDeps {
+  accounts: Pick<AccountInfo, 'paused'>[];
+  ccsDir: string;
+  log: {
+    info(event: string, message: string, context?: Record<string, unknown>): void;
+    warn(event: string, message: string, context?: Record<string, unknown>): void;
+  };
+  pid?: number;
+  now?: number;
+}
+
+/**
+ * The snapshot file a session's pool line reads, or null when there is no pool line: fewer than
+ * POOL_MIN_ACCOUNTS active accounts, or the file's folder can't be made. Each skip is logged with
+ * its reason, since the session only shows a missing row.
+ */
+export function prepareSessionPoolFile(deps: SessionPoolFileDeps): string | null {
+  const total = deps.accounts.length;
+  const active = deps.accounts.filter((a) => !a.paused).length;
+  if (active < POOL_MIN_ACCOUNTS) {
+    deps.log.info(
+      'session_pool.skipped',
+      `No pool row: ${active} of ${total} Claude accounts active, ${POOL_MIN_ACCOUNTS} needed.`,
+      {
+        reason: 'too_few_accounts',
+        active,
+        total,
+        paused: total - active,
+        needed: POOL_MIN_ACCOUNTS,
+      }
+    );
+    return null;
+  }
+  const dir = path.join(deps.ccsDir, 'cache', 'session-pool');
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch (err) {
+    deps.log.warn(
+      'session_pool.skipped',
+      `No pool row: can't create ${dir} (${(err as Error).message}).`,
+      { reason: 'file_error', dir, error: (err as Error).message }
+    );
+    return null;
+  }
+  removeLeftoverPoolFiles(dir);
+  return path.join(dir, `${deps.pid ?? process.pid}-${deps.now ?? Date.now()}.json`);
+}
+
 /**
  * Start the pool reader for an interactive Claude session. Returns the file
- * path to export as CCS_SESSION_POOL_FILE, or null when the pool has fewer
- * than two active accounts or the file can't be created.
+ * path to export as CCS_SESSION_POOL_FILE, or null when there is no pool line
+ * (`prepareSessionPoolFile` logs why).
  */
 export function beginSessionPool(options: { port?: number } = {}): string | null {
   if (active) return active.file;
   const listAccounts = () => getProviderAccounts('claude');
-  if (listAccounts().filter((a) => !a.paused).length < POOL_MIN_ACCOUNTS) return null;
   try {
-    const dir = path.join(getCcsDir(), 'cache', 'session-pool');
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    removeLeftoverPoolFiles(dir);
-    const file = path.join(dir, `${process.pid}-${Date.now()}.json`);
+    const file = prepareSessionPoolFile({
+      accounts: listAccounts(),
+      ccsDir: getCcsDir(),
+      log: logger,
+    });
+    if (!file) return null;
     const reader = createPoolReader({
       listAccounts,
       fetchAuthFiles: () => fetchCliproxyAuthFilesWithStatus(options.port),
@@ -297,7 +349,11 @@ export function beginSessionPool(options: { port?: number } = {}): string | null
     active = { file, timer };
     void reader.refresh();
     return file;
-  } catch {
+  } catch (err) {
+    logger.warn('session_pool.skipped', `No pool row: ${(err as Error).message}`, {
+      reason: 'error',
+      error: (err as Error).message,
+    });
     return null;
   }
 }
