@@ -203,7 +203,20 @@ exit 0
       return;
     }
 
-    await stopOpenAICompatProxy();
+    // runCcs launches with CCS_HOME=tmpHome in the child env only, so any proxy
+    // daemon it started records its state under tmpHome. Point this process at
+    // the same home while stopping, or the daemon outlives the test run.
+    const originalCcsHome = process.env.CCS_HOME;
+    process.env.CCS_HOME = tmpHome;
+    try {
+      await stopOpenAICompatProxy();
+    } finally {
+      if (originalCcsHome !== undefined) {
+        process.env.CCS_HOME = originalCcsHome;
+      } else {
+        delete process.env.CCS_HOME;
+      }
+    }
     fs.rmSync(tmpHome, { recursive: true, force: true });
   });
 
