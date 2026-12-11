@@ -1,10 +1,10 @@
 {
   "scope": "src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
   "syncFs": {
-    "totalOccurrences": 2655,
-    "filesAffected": 290,
-    "hotpathOccurrences": 1143,
-    "hotpathFilesAffected": 169,
+    "totalOccurrences": 2689,
+    "filesAffected": 292,
+    "hotpathOccurrences": 1156,
+    "hotpathFilesAffected": 170,
     "topHotpathFiles": [
       {
         "file": "src/management/shared-manager/diverged-file-adopter.ts",
@@ -311,8 +311,8 @@
     ]
   },
   "legacyShim": {
-    "totalMarkers": 469,
-    "filesAffected": 188,
+    "totalMarkers": 470,
+    "filesAffected": 189,
     "topFiles": [
       {
         "file": "src/auth/profile-detector.ts",
@@ -575,8 +575,8 @@
     },
     "loggerCoverage": {
       "filesWithCreateLogger": 71,
-      "totalSourceFiles": 846,
-      "coverageRatio": 0.0839,
+      "totalSourceFiles": 847,
+      "coverageRatio": 0.0838,
       "subdomainsWithZeroCreateLogger": [
         "api",
         "bin",
@@ -640,7 +640,7 @@
           "withLogger": 9
         },
         {
-          "subdomain": "cliproxy/config",
+          "subdomain": "cliproxy/accounts",
           "count": 22,
           "withLogger": 0
         }
@@ -727,12 +727,12 @@
           "loc": 925
         },
         {
-          "file": "src/proxy/transformers/request-transformer.ts",
-          "loc": 907
+          "file": "src/cliproxy/accounts/registry.ts",
+          "loc": 921
         },
         {
-          "file": "src/cliproxy/accounts/registry.ts",
-          "loc": 898
+          "file": "src/proxy/transformers/request-transformer.ts",
+          "loc": 907
         },
         {
           "file": "src/channels/official-channels-runtime.ts",

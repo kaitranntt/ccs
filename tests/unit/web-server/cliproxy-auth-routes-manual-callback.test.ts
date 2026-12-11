@@ -6,6 +6,7 @@ import * as path from 'path';
 import * as http from 'http';
 import type { Server } from 'http';
 import cliproxyAuthRoutes from '../../../src/web-server/routes/cliproxy-auth-routes';
+import { pauseAccount } from '../../../src/cliproxy/accounts/account-manager';
 import { registerAccountFromToken } from '../../../src/cliproxy/auth/token-manager';
 import {
   clearQuotaCache,
@@ -880,5 +881,96 @@ describe('cliproxy-auth-routes manual callback nickname persistence', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it('preserves paused state and token-file settings when re-authenticating via start-url and status', async () => {
+    const cliproxyDir = path.join(tempHome, '.ccs', 'cliproxy');
+    const tokenDir = path.join(cliproxyDir, 'auth');
+    const pausedDir = path.join(cliproxyDir, 'auth-paused');
+    const tokenFile = 'claude-paused-reauth@example.com.json';
+    const tokenPath = path.join(tokenDir, tokenFile);
+    const pausedPath = path.join(pausedDir, tokenFile);
+
+    fs.mkdirSync(tokenDir, { recursive: true });
+    fs.writeFileSync(
+      tokenPath,
+      JSON.stringify({
+        type: 'claude',
+        email: 'paused-reauth@example.com',
+        access_token: 'old-access',
+        refresh_token: 'old-refresh',
+        prefix: 'team',
+        priority: 2,
+        headers: { 'X-Team': 'yes' },
+        proxy_url: 'http://127.0.0.1:8888',
+      }),
+      'utf8'
+    );
+
+    const initialAccount = registerAccountFromToken('claude', tokenDir, 'team-acc');
+    expect(initialAccount?.id).toBe('paused-reauth@example.com');
+    expect(pauseAccount('claude', 'paused-reauth@example.com')).toBe(true);
+    expect(fs.existsSync(tokenPath)).toBe(false);
+    expect(fs.existsSync(pausedPath)).toBe(true);
+
+    mockFetch([
+      {
+        url: /\/v0\/management\/anthropic-auth-url\?is_webui=true$/,
+        response: {
+          auth_url: 'https://claude.ai/oauth/authorize?state=state-paused-reauth',
+          state: 'state-paused-reauth',
+        },
+      },
+      {
+        url: /\/v0\/management\/get-auth-status\?state=state-paused-reauth$/,
+        response: { status: 'ok' },
+      },
+    ]);
+
+    const startResponse = await postJson('/api/cliproxy/auth/claude/start-url', {
+      accountId: 'paused-reauth@example.com',
+    });
+    expect(startResponse.status).toBe(200);
+
+    // CLIProxyAPI writes a bare token to auth/ during re-auth
+    fs.writeFileSync(
+      tokenPath,
+      JSON.stringify({
+        type: 'claude',
+        email: 'paused-reauth@example.com',
+        access_token: 'new-access',
+        refresh_token: 'new-refresh',
+      }),
+      'utf8'
+    );
+
+    const statusResponse = await getJson(
+      '/api/cliproxy/auth/claude/status?state=state-paused-reauth'
+    );
+    expect(statusResponse.status).toBe(200);
+    expect(statusResponse.body).toEqual({
+      status: 'ok',
+      account: {
+        id: 'paused-reauth@example.com',
+        email: 'paused-reauth@example.com',
+        nickname: 'team-acc',
+        provider: 'claude',
+        isDefault: true,
+        paused: true,
+      },
+    });
+
+    expect(fs.existsSync(tokenPath)).toBe(false);
+    expect(fs.existsSync(pausedPath)).toBe(true);
+    const mergedPausedToken = JSON.parse(fs.readFileSync(pausedPath, 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(mergedPausedToken.access_token).toBe('new-access');
+    expect(mergedPausedToken.refresh_token).toBe('new-refresh');
+    expect(mergedPausedToken.prefix).toBe('team');
+    expect(mergedPausedToken.priority).toBe(2);
+    expect(mergedPausedToken.headers).toEqual({ 'X-Team': 'yes' });
+    expect(mergedPausedToken.proxy_url).toBe('http://127.0.0.1:8888');
   });
 });
