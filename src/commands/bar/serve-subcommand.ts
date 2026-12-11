@@ -68,6 +68,10 @@ export interface ServeDeps {
 async function defaultStartServer(opts: { port: number; host: string }): Promise<DashboardInfo> {
   const { startServer } = await import('../../web-server');
   const { server } = await startServer({ port: opts.port, host: opts.host });
+  // Warm the usage cache in the background so the bar's first analytics
+  // request doesn't time out on a cold cache. Failures are reported by it.
+  const { prewarmUsageCache } = await import('../../web-server/usage/aggregator');
+  void prewarmUsageCache().catch(() => {});
   const addr = server.address();
   const resolvedPort = addr && typeof addr === 'object' ? addr.port : opts.port;
   const baseUrl = `http://127.0.0.1:${resolvedPort}`;

@@ -4,6 +4,8 @@ import { handleConfigCommand } from '../../../src/commands/config-command';
 import { resolveNamedCommand } from '../../../src/commands/named-command-router';
 
 const startServerCalls: Array<Record<string, unknown>> = [];
+let prewarmCalls = 0;
+let prewarmError: Error | null = null;
 const configAuthCalls: string[][] = [];
 const configChannelsCalls: string[][] = [];
 let logLines: string[] = [];
@@ -34,6 +36,11 @@ function createTestDeps(): ConfigCommandDeps {
         cleanup: () => {},
       };
     }) as unknown as ConfigCommandDeps['startServer'],
+    prewarmUsageCache: async () => {
+      prewarmCalls++;
+      if (prewarmError) throw prewarmError;
+      return { timestamp: 0, elapsed: 0, source: 'test' };
+    },
     setupGracefulShutdown: () => {},
     ensureCliproxyService: async () => ({
       started: true,
@@ -73,6 +80,8 @@ function createTestDeps(): ConfigCommandDeps {
 
 beforeEach(() => {
   startServerCalls.length = 0;
+  prewarmCalls = 0;
+  prewarmError = null;
   configAuthCalls.length = 0;
   configChannelsCalls.length = 0;
   logLines = [];
@@ -151,6 +160,30 @@ describe('config command dashboard startup', () => {
     expect(rendered).not.toContain('Dashboard may be reachable from other devices');
     expect(rendered).not.toContain('Protect it before sharing: ccs config auth setup');
     expect(errorLines).toHaveLength(0);
+  });
+
+  it('starts warming the usage cache once the dashboard is up', async () => {
+    await handleConfigCommand([], createTestDeps());
+    expect(prewarmCalls).toBe(1);
+  });
+
+  it('keeps the dashboard running when warming the usage cache fails', async () => {
+    prewarmError = new Error('scan failed');
+    await handleConfigCommand([], createTestDeps());
+    await Promise.resolve();
+    expect(prewarmCalls).toBe(1);
+    expect(startServerCalls).toHaveLength(1);
+    expect(logLines.join('\n')).toContain('Dashboard: http://[::1]:3000');
+  });
+
+  it('does not warm the usage cache when the dashboard is not started', async () => {
+    process.exit = ((code?: number) => {
+      throw new Error(`process.exit(${code ?? 0})`);
+    }) as typeof process.exit;
+    await expect(handleConfigCommand(['help'], createTestDeps())).rejects.toThrow(
+      'process.exit(0)'
+    );
+    expect(prewarmCalls).toBe(0);
   });
 
   it('passes explicit wildcard hosts through and prints exposure guidance', async () => {

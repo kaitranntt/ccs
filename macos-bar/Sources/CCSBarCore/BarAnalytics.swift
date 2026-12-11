@@ -99,6 +99,10 @@ public struct BarAnalytics: Codable, Sendable, Equatable {
   /// descending by cost for the same window as topModels. Empty when the backend
   /// has no surface breakdown; the UI omits the section in that case.
   public let bySurface: [BarAnalyticsSurface]
+  /// True while the server's usage cache is still loading (cold start): the
+  /// windows are zero-filled placeholders, not real usage. Absent from older
+  /// payloads; defaults to false.
+  public let warming: Bool
 
   public init(
     today: Window,
@@ -114,7 +118,8 @@ public struct BarAnalytics: Codable, Sendable, Equatable {
     daysSinceLastActivity: Int? = nil,
     hasRecentData: Bool = false,
     generatedAt: String,
-    bySurface: [BarAnalyticsSurface] = []
+    bySurface: [BarAnalyticsSurface] = [],
+    warming: Bool = false
   ) {
     self.today = today
     self.last7d = last7d
@@ -130,6 +135,7 @@ public struct BarAnalytics: Codable, Sendable, Equatable {
     self.hasRecentData = hasRecentData
     self.generatedAt = generatedAt
     self.bySurface = bySurface
+    self.warming = warming
   }
 
   // Custom decoder: `bySurface` is a new field absent from older snapshots.
@@ -156,5 +162,6 @@ public struct BarAnalytics: Codable, Sendable, Equatable {
     hasRecentData = try c.decode(Bool.self, forKey: .hasRecentData)
     generatedAt = try c.decode(String.self, forKey: .generatedAt)
     bySurface = (try c.decodeIfPresent([BarAnalyticsSurface].self, forKey: .bySurface)) ?? []
+    warming = (try c.decodeIfPresent(Bool.self, forKey: .warming)) ?? false
   }
 }
