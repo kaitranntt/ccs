@@ -77,10 +77,41 @@ export interface PoolReading {
   source: 'proxy' | 'probe';
 }
 
-type PoolAccount = Pick<AccountInfo, 'id' | 'email' | 'nickname' | 'isDefault' | 'paused'>;
+/** A proxy reading kept across reads, keyed by its auth file name, with the file's email. */
+export interface RememberedReading extends PoolReading {
+  email: string;
+}
 
-function accountKey(account: Pick<AccountInfo, 'id' | 'email'>): string {
-  return (account.email || account.id).trim().toLowerCase();
+type PoolAccount = Pick<
+  AccountInfo,
+  'id' | 'email' | 'nickname' | 'isDefault' | 'paused' | 'tokenFile'
+>;
+
+function normalizeEmail(email: string | undefined): string {
+  return (email ?? '').trim().toLowerCase();
+}
+
+function authFileKey(file: CliproxyManagementAuthFile): string {
+  const name = path.basename((file.name ?? '').trim());
+  if (name) return name;
+  const email = normalizeEmail(file.email);
+  return email ? `email:${email}` : '';
+}
+
+/**
+ * The account's remembered proxy reading: by token file first, since accounts can share an
+ * email, else by email when exactly one remembered auth file has it.
+ */
+function rememberedFor(
+  account: PoolAccount,
+  remembered: Map<string, RememberedReading>
+): RememberedReading | undefined {
+  const byFile = remembered.get(account.tokenFile);
+  if (byFile) return byFile;
+  const email = normalizeEmail(account.email);
+  if (!email) return undefined;
+  const matches = [...remembered.values()].filter((r) => r.email === email);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function poolDisplayName(account: Pick<AccountInfo, 'id' | 'email' | 'nickname'>): string {
@@ -102,8 +133,9 @@ export function windowFromSignals(
   const lower = new Map(
     Object.entries(signals).map(([k, v]) => [k.toLowerCase(), String(v).trim()])
   );
-  const utilization = Number(lower.get(`anthropic-ratelimit-unified-${window}-utilization`));
-  if (lower.get(`anthropic-ratelimit-unified-${window}-utilization`) === undefined) return null;
+  const raw = lower.get(`anthropic-ratelimit-unified-${window}-utilization`);
+  if (raw === undefined || raw === '') return null;
+  const utilization = Number(raw);
   if (!Number.isFinite(utilization) || utilization < 0) return null;
   const reset = Number(lower.get(`anthropic-ratelimit-unified-${window}-reset`));
   return {
@@ -144,19 +176,19 @@ export function readingFromProbe(result: ClaudeQuotaResult | null): PoolReading 
 export function buildPoolSnapshot(input: {
   accounts: PoolAccount[];
   authFiles: CliproxyManagementAuthFile[] | null;
-  remembered: Map<string, PoolReading>;
+  remembered: Map<string, RememberedReading>;
   probe: (accountId: string) => ClaudeQuotaResult | null;
   proxyOk: boolean;
   now: number;
 }): SessionPoolFile {
   for (const file of input.authFiles ?? []) {
     if ((file.provider ?? '').toLowerCase() !== 'claude' || file.disabled) continue;
-    const key = (file.email || file.name || '').trim().toLowerCase();
+    const key = authFileKey(file);
     const reading = readingFromAuthFile(file);
     if (!key || !reading) continue;
     const previous = input.remembered.get(key);
     if (!previous || reading.observedAtMs >= previous.observedAtMs) {
-      input.remembered.set(key, reading);
+      input.remembered.set(key, { ...reading, email: normalizeEmail(file.email) });
     }
   }
 
@@ -164,7 +196,7 @@ export function buildPoolSnapshot(input: {
     .filter((account) => !account.paused)
     .map((account): PoolAccountSnapshot => {
       const candidates = [
-        input.remembered.get(accountKey(account)),
+        rememberedFor(account, input.remembered),
         readingFromProbe(input.probe(account.id)),
       ].filter((r): r is PoolReading => !!r);
       const best = candidates.sort((a, b) => b.observedAtMs - a.observedAtMs)[0];
@@ -205,7 +237,7 @@ export function createPoolReader(deps: PoolReaderDeps): {
   refresh: () => Promise<void>;
   pausedUntil: () => number;
 } {
-  const remembered = new Map<string, PoolReading>();
+  const remembered = new Map<string, RememberedReading>();
   let pausedUntil = 0;
   let inFlight = false;
 
@@ -242,13 +274,22 @@ export function createPoolReader(deps: PoolReaderDeps): {
   return { refresh, pausedUntil: () => pausedUntil };
 }
 
-function writePoolFile(file: string, snapshot: SessionPoolFile): void {
+function removeQuietly(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    // ignore
+  }
+}
+
+/** Best effort: on failure the temp file is removed and the next refresh writes again. */
+export function writePoolFile(file: string, snapshot: SessionPoolFile): void {
   const tmp = `${file}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(snapshot), { mode: 0o600 });
     fs.renameSync(tmp, file);
   } catch {
-    // Best effort: the next refresh writes again.
+    removeQuietly(tmp);
   }
 }
 
@@ -289,16 +330,16 @@ export interface SessionPoolFileDeps {
  */
 export function prepareSessionPoolFile(deps: SessionPoolFileDeps): string | null {
   const total = deps.accounts.length;
-  const active = deps.accounts.filter((a) => !a.paused).length;
-  if (active < POOL_MIN_ACCOUNTS) {
+  const activeCount = deps.accounts.filter((a) => !a.paused).length;
+  if (activeCount < POOL_MIN_ACCOUNTS) {
     deps.log.info(
       'session_pool.skipped',
-      `No pool row: ${active} of ${total} Claude accounts active, ${POOL_MIN_ACCOUNTS} needed.`,
+      `No pool row: ${activeCount} of ${total} Claude accounts active, ${POOL_MIN_ACCOUNTS} needed.`,
       {
         reason: 'too_few_accounts',
-        active,
+        active: activeCount,
         total,
-        paused: total - active,
+        paused: total - activeCount,
         needed: POOL_MIN_ACCOUNTS,
       }
     );
@@ -358,15 +399,12 @@ export function beginSessionPool(options: { port?: number } = {}): string | null
   }
 }
 
-/** The child exited: stop reading and remove the snapshot file. */
+/** The child exited: stop reading and remove the snapshot file and any temp file. */
 export function endSessionPool(): void {
   const current = active;
   active = null;
   if (!current) return;
   clearInterval(current.timer);
-  try {
-    fs.rmSync(current.file, { force: true });
-  } catch {
-    // ignore
-  }
+  removeQuietly(current.file);
+  removeQuietly(`${current.file}.tmp`);
 }

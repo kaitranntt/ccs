@@ -12,7 +12,8 @@ import {
   readingFromAuthFile,
   readingFromProbe,
   windowFromSignals,
-  type PoolReading,
+  writePoolFile,
+  type RememberedReading,
   type SessionPoolFile,
 } from '../session-pool';
 import type { ClaudeQuotaResult } from '../../quota/quota-types';
@@ -25,7 +26,8 @@ const RESET_7D = 1_796_965_200;
 function authFile(
   email: string,
   utilization: { fiveHour?: string; weekly?: string },
-  observedAt = '2026-12-05T09:00:00+08:00'
+  observedAt = '2026-12-05T09:00:00+08:00',
+  name?: string
 ): CliproxyManagementAuthFile {
   const signals: Record<string, string> = {};
   if (utilization.fiveHour !== undefined) {
@@ -36,7 +38,7 @@ function authFile(
     signals['Anthropic-Ratelimit-Unified-7d-Utilization'] = utilization.weekly;
     signals['Anthropic-Ratelimit-Unified-7d-Reset'] = String(RESET_7D);
   }
-  return { provider: 'claude', email, quota: { observed_at: observedAt, signals } };
+  return { provider: 'claude', email, name, quota: { observed_at: observedAt, signals } };
 }
 
 function probeResult(weeklyRemaining: number, lastUpdated: number): ClaudeQuotaResult {
@@ -58,10 +60,33 @@ function probeResult(weeklyRemaining: number, lastUpdated: number): ClaudeQuotaR
 }
 
 const accounts = [
-  { id: 'alice@example.test', email: 'alice@example.test', isDefault: false },
-  { id: 'bob@example.test', email: 'bob@example.test', nickname: 'work', isDefault: false },
-  { id: 'team@example.test', email: 'team@example.test', nickname: 'team', isDefault: true },
-  { id: 'old@example.test', email: 'old@example.test', isDefault: false, paused: true },
+  {
+    id: 'alice@example.test',
+    email: 'alice@example.test',
+    isDefault: false,
+    tokenFile: 'claude-alice.json',
+  },
+  {
+    id: 'bob@example.test',
+    email: 'bob@example.test',
+    nickname: 'work',
+    isDefault: false,
+    tokenFile: 'claude-bob.json',
+  },
+  {
+    id: 'team@example.test',
+    email: 'team@example.test',
+    nickname: 'team',
+    isDefault: true,
+    tokenFile: 'claude-team.json',
+  },
+  {
+    id: 'old@example.test',
+    email: 'old@example.test',
+    isDefault: false,
+    paused: true,
+    tokenFile: 'claude-old.json',
+  },
 ];
 
 describe('session pool readings', () => {
@@ -83,6 +108,8 @@ describe('session pool readings', () => {
       [{ 'anthropic-ratelimit-unified-7d-utilization': 'nope' }, '7d', null],
       [{ 'anthropic-ratelimit-unified-7d-utilization': '-1' }, '7d', null],
       [{ 'anthropic-ratelimit-unified-5h-status': 'allowed' }, '5h', null],
+      [{ 'anthropic-ratelimit-unified-5h-utilization': '' }, '5h', null],
+      [{ 'anthropic-ratelimit-unified-7d-utilization': '  ' }, '7d', null],
     ];
     for (const [signals, window, want] of cases) {
       expect(windowFromSignals(signals, window)).toEqual(want as never);
@@ -129,7 +156,7 @@ describe('session pool readings', () => {
 
 describe('buildPoolSnapshot', () => {
   it('lists active accounts in registry order with the newest reading each', () => {
-    const remembered = new Map<string, PoolReading>();
+    const remembered = new Map<string, RememberedReading>();
     const snapshot = buildPoolSnapshot({
       accounts,
       authFiles: [
@@ -169,7 +196,7 @@ describe('buildPoolSnapshot', () => {
   });
 
   it('keeps the last proxy reading when a later read has no headers, and never goes backwards', () => {
-    const remembered = new Map<string, PoolReading>();
+    const remembered = new Map<string, RememberedReading>();
     const build = (files: CliproxyManagementAuthFile[] | null) =>
       buildPoolSnapshot({
         accounts: accounts.slice(1, 2),
@@ -192,6 +219,55 @@ describe('buildPoolSnapshot', () => {
     // Proxy unreachable: still the last known numbers, flagged by proxyOk.
     const down = build(null);
     expect([down.proxyOk, down.accounts[0].weekly?.usedPercent]).toEqual([false, 30]);
+  });
+
+  it('keeps accounts that share an email apart by token file', () => {
+    const shared = [
+      {
+        id: 'personal',
+        email: 'me@example.test',
+        nickname: 'personal',
+        isDefault: false,
+        tokenFile: 'claude-me-1.json',
+      },
+      {
+        id: 'org',
+        email: 'me@example.test',
+        nickname: 'org',
+        isDefault: false,
+        tokenFile: 'claude-me-2.json',
+      },
+    ];
+    const build = (files: CliproxyManagementAuthFile[]) =>
+      buildPoolSnapshot({
+        accounts: shared,
+        authFiles: files,
+        remembered: new Map(),
+        probe: () => null,
+        proxyOk: true,
+        now: NOW,
+      }).accounts.map((a) => [a.name, a.source, a.weekly?.usedPercent ?? null]);
+
+    // The second file is listed last, so a key by email would give both accounts its numbers.
+    expect(
+      build([
+        authFile('me@example.test', { weekly: '0.20' }, undefined, 'claude-me-1.json'),
+        authFile('ME@example.test', { weekly: '0.70' }, undefined, 'claude-me-2.json'),
+      ])
+    ).toEqual([
+      ['personal', 'proxy', 20],
+      ['org', 'proxy', 70],
+    ]);
+    // A file that matches no token file can't be told apart by a shared email: no numbers.
+    expect(
+      build([
+        authFile('me@example.test', { weekly: '0.20' }, undefined, 'claude-me-1.json'),
+        authFile('me@example.test', { weekly: '0.70' }, undefined, 'renamed.json'),
+      ])
+    ).toEqual([
+      ['personal', 'proxy', 20],
+      ['org', 'none', null],
+    ]);
   });
 
   it('prefers a probe newer than the proxy reading', () => {
@@ -310,56 +386,102 @@ describe('prepareSessionPoolFile', () => {
   it('logs active, total and needed when too few accounts are active', () => {
     const { entries, log } = capture();
     const ccsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
-    const file = prepareSessionPoolFile({
-      accounts: [{ paused: false }, { paused: true }, { paused: true }],
-      ccsDir,
-      log,
-    });
-    expect(file).toBeNull();
-    expect(entries).toHaveLength(1);
-    expect(entries[0].event).toBe('session_pool.skipped');
-    expect(entries[0].message).toBe('No pool row: 1 of 3 Claude accounts active, 2 needed.');
-    expect(entries[0].context).toEqual({
-      reason: 'too_few_accounts',
-      active: 1,
-      total: 3,
-      paused: 2,
-      needed: POOL_MIN_ACCOUNTS,
-    });
-    expect(fs.existsSync(path.join(ccsDir, 'cache', 'session-pool'))).toBe(false);
-    fs.rmSync(ccsDir, { recursive: true, force: true });
+    try {
+      const file = prepareSessionPoolFile({
+        accounts: [{ paused: false }, { paused: true }, { paused: true }],
+        ccsDir,
+        log,
+      });
+      expect(file).toBeNull();
+      expect(entries).toHaveLength(1);
+      expect(entries[0].event).toBe('session_pool.skipped');
+      expect(entries[0].message).toBe('No pool row: 1 of 3 Claude accounts active, 2 needed.');
+      expect(entries[0].context).toEqual({
+        reason: 'too_few_accounts',
+        active: 1,
+        total: 3,
+        paused: 2,
+        needed: POOL_MIN_ACCOUNTS,
+      });
+      expect(fs.existsSync(path.join(ccsDir, 'cache', 'session-pool'))).toBe(false);
+    } finally {
+      fs.rmSync(ccsDir, { recursive: true, force: true });
+    }
   });
 
   it('logs the error when the pool folder cannot be created', () => {
     const { entries, log } = capture();
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
-    const ccsDir = path.join(root, 'not-a-folder');
-    fs.writeFileSync(ccsDir, 'x');
-    const file = prepareSessionPoolFile({
-      accounts: [{ paused: false }, { paused: false }],
-      ccsDir,
-      log,
-    });
-    expect(file).toBeNull();
-    expect(entries).toHaveLength(1);
-    expect(entries[0].level).toBe('warn');
-    expect(entries[0].context?.reason).toBe('file_error');
-    expect(String(entries[0].context?.error)).not.toBe('');
-    fs.rmSync(root, { recursive: true, force: true });
+    try {
+      const ccsDir = path.join(root, 'not-a-folder');
+      fs.writeFileSync(ccsDir, 'x');
+      const file = prepareSessionPoolFile({
+        accounts: [{ paused: false }, { paused: false }],
+        ccsDir,
+        log,
+      });
+      expect(file).toBeNull();
+      expect(entries).toHaveLength(1);
+      expect(entries[0].level).toBe('warn');
+      expect(entries[0].context?.reason).toBe('file_error');
+      expect(String(entries[0].context?.error)).not.toBe('');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('returns the snapshot path and logs nothing when the pool is ready', () => {
     const { entries, log } = capture();
     const ccsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
-    const file = prepareSessionPoolFile({
-      accounts: [{ paused: false }, { paused: false }, { paused: true }],
-      ccsDir,
-      log,
-      pid: 42,
-      now: 1000,
-    });
-    expect(file).toBe(path.join(ccsDir, 'cache', 'session-pool', '42-1000.json'));
-    expect(entries).toHaveLength(0);
-    fs.rmSync(ccsDir, { recursive: true, force: true });
+    try {
+      const file = prepareSessionPoolFile({
+        accounts: [{ paused: false }, { paused: false }, { paused: true }],
+        ccsDir,
+        log,
+        pid: 42,
+        now: 1000,
+      });
+      expect(file).toBe(path.join(ccsDir, 'cache', 'session-pool', '42-1000.json'));
+      expect(entries).toHaveLength(0);
+    } finally {
+      fs.rmSync(ccsDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('writePoolFile', () => {
+  const snapshot: SessionPoolFile = {
+    version: 1,
+    updatedAt: new Date(NOW).toISOString(),
+    proxyOk: true,
+    accounts: [],
+  };
+
+  it('writes the snapshot owner-only and leaves no temp file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
+    try {
+      const file = path.join(dir, 'pool.json');
+      writePoolFile(file, snapshot);
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(snapshot);
+      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      expect(fs.existsSync(`${file}.tmp`)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('removes the temp file when the rename fails', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-pool-'));
+    try {
+      // A non-empty folder at the target path makes the rename fail after the temp write.
+      const file = path.join(dir, 'pool.json');
+      fs.mkdirSync(file);
+      fs.writeFileSync(path.join(file, 'keep'), 'x');
+      writePoolFile(file, snapshot);
+      expect(fs.existsSync(`${file}.tmp`)).toBe(false);
+      expect(fs.statSync(file).isDirectory()).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,7 +1,7 @@
 {
   "scope": "src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
   "syncFs": {
-    "totalOccurrences": 2704,
+    "totalOccurrences": 2715,
     "filesAffected": 294,
     "hotpathOccurrences": 1163,
     "hotpathFilesAffected": 171,
@@ -714,7 +714,7 @@
       ]
     },
     "largeFiles": {
-      "countOver400": 87,
+      "countOver400": 88,
       "countOver600": 33,
       "topOver400": [
         {

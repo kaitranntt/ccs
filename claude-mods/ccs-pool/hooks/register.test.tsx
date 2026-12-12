@@ -65,6 +65,27 @@ test('one line with full bars when it fits; expired windows dropped; ~ for old n
   expect(tones).toEqual(['critical', 'ok', 'ok', 'ok'])
 })
 
+test('bar tones switch at 75% (warning) and 90% (critical)', () => {
+  const account = (name: string, usedPercent: number) => ({
+    name,
+    isDefault: false,
+    fiveHour: null,
+    weekly: { usedPercent, resetAt: at(600) },
+    observedAt: at(-1),
+    source: 'proxy',
+  })
+  const json = poolFile({
+    accounts: [account('a', 74), account('b', 75), account('c', 89), account('d', 90)],
+  })
+  const tones = lines(500, json)[0].filter(s => /^\d+%$/.test(s.text)).map(s => [s.text, s.tone])
+  expect(tones).toEqual([
+    ['74%', 'ok'],
+    ['75%', 'warn'],
+    ['89%', 'warn'],
+    ['90%', 'critical'],
+  ])
+})
+
 test('narrows step by step, keeping bars as long as possible', () => {
   const full = lineWidth(lines(500)[0])
   const cases: Array<[number, number, string]> = [
