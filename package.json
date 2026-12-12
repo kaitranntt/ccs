@@ -48,6 +48,7 @@
     ".claude/skills/",
     "claude-mods/",
     "!claude-mods/**/*.test.ts",
+    "!claude-mods/**/*.test.tsx",
     "README.md",
     "LICENSE"
   ],

@@ -29,7 +29,8 @@ import {
   beginSessionNotices,
   endSessionNotices,
 } from '../accounts/session-notices';
-import { buildSessionNoticesModArgs } from './claude-mods';
+import { SESSION_POOL_ENV, beginSessionPool, endSessionPool } from '../accounts/session-pool';
+import { SESSION_NOTICES_MOD, SESSION_POOL_MOD, buildBundledModArgs } from './claude-mods';
 import { prepareLaunchSettings } from './launch-settings';
 import { resolveRuntimeQuotaMonitorProviders } from './account-resolution';
 import {
@@ -167,12 +168,27 @@ export async function launchClaude(context: ClaudeLaunchContext): Promise<ChildP
   // Claude's TUI owns the terminal while it runs: route CCS alerts (quota low /
   // exhausted) to a notices file the session can read, and print them on exit.
   const noticesFile = !isSubcommand && process.stderr.isTTY ? beginSessionNotices() : null;
+  // A Claude pool of two or more accounts also gets its live usage (5h / weekly
+  // per account), read from the proxy by this process; the secret stays here.
+  const poolFile =
+    noticesFile && provider === 'claude' ? beginSessionPool({ port: cfg.port }) : null;
   const tracedEnv = noticesFile
-    ? { ...strippedEnv, [SESSION_NOTICES_ENV]: noticesFile }
+    ? {
+        ...strippedEnv,
+        [SESSION_NOTICES_ENV]: noticesFile,
+        ...(poolFile ? { [SESSION_POOL_ENV]: poolFile } : {}),
+      }
     : strippedEnv;
-  // The bundled ccs-notices mod shows those alerts in-app (toast + status line).
+  // The bundled ccs-notices mod shows those alerts in-app (toast + status line);
+  // ccs-pool draws the pool's usage in a row above the prompt.
   const sessionArgs = noticesFile
-    ? [...buildSessionNoticesModArgs(claudeCli), ...launchArgs]
+    ? [
+        ...buildBundledModArgs(claudeCli, [
+          SESSION_NOTICES_MOD,
+          ...(poolFile ? [SESSION_POOL_MOD] : []),
+        ]),
+        ...launchArgs,
+      ]
     : launchArgs;
 
   // Spawn: Windows .cmd/.bat/.ps1 need shell escaping; all others spawn directly
@@ -199,6 +215,7 @@ export async function launchClaude(context: ClaudeLaunchContext): Promise<ChildP
     // file is not orphaned. cleanup is idempotent.
     cleanupLaunchSettings();
     if (noticesFile) endSessionNotices();
+    if (poolFile) endSessionPool();
     throw spawnError;
   }
 
@@ -207,6 +224,10 @@ export async function launchClaude(context: ClaudeLaunchContext): Promise<ChildP
   if (noticesFile) {
     claude.on('exit', endSessionNotices);
     claude.on('error', endSessionNotices);
+  }
+  if (poolFile) {
+    claude.on('exit', endSessionPool);
+    claude.on('error', endSessionPool);
   }
 
   // Remove the runtime settings overlay once Claude has read it and exited.
