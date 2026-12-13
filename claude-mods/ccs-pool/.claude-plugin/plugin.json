@@ -2,6 +2,10 @@
   "name": "ccs-pool",
   "version": "0.2.0",
   "description": "Shows the live 5h and weekly usage of every account in the CCS Claude pool in a row above the prompt",
+  "author": {
+    "name": "Tam Nhu Tran (Kai)",
+    "email": "kaitranntt@users.noreply.github.com"
+  },
   "types": "./types/index.d.ts",
   "userConfig": {
     "show_row": {

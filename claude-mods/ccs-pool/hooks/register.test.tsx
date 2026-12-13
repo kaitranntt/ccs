@@ -1,3 +1,4 @@
+import type { CommandRunInput, On, RenderElement } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import { formatLeft, formatLeftShort, layoutPool, lineWidth, parsePool, type Line } from './register'
 
@@ -42,6 +43,11 @@ function poolFile(overrides: Record<string, unknown> = {}) {
 
 const text = (line: Line) => line.map(s => s.text).join('')
 const lines = (columns: number, json = poolFile()) => layoutPool(parsePool(json)!, NOW, columns)
+const lineAt = (out: Line[], index = 0): Line => {
+  const line = out[index]
+  if (!line) throw new Error(`no line ${index} in ${out.length}`)
+  return line
+}
 
 test('formats time left', () => {
   const cases: Array<[number, string]> = [
@@ -61,7 +67,7 @@ test('one line with full bars when it fits; expired windows dropped; ~ for old n
     'Pool  alice 5h █████████░ 92% (2h) · wk ██████░░░░ 58% (4d 4h) │ work wk █░░░░░░░░░ 8% (5d 13h) │ team wk~ ██░░░░░░░░ 19% (1d 1h)',
   ])
   // Bar colors follow the share used: critical from 90%, warning from 75%.
-  const tones = out[0].filter(s => s.text.includes('█')).map(s => s.tone)
+  const tones = lineAt(out).filter(s => s.text.includes('█')).map(s => s.tone)
   expect(tones).toEqual(['critical', 'ok', 'ok', 'ok'])
 })
 
@@ -77,7 +83,7 @@ test('bar tones switch at 75% (warning) and 90% (critical)', () => {
   const json = poolFile({
     accounts: [account('a', 74), account('b', 75), account('c', 89), account('d', 90)],
   })
-  const tones = lines(500, json)[0].filter(s => /^\d+%$/.test(s.text)).map(s => [s.text, s.tone])
+  const tones = lineAt(lines(500, json)).filter(s => /^\d+%$/.test(s.text)).map(s => [s.text, s.tone])
   expect(tones).toEqual([
     ['74%', 'ok'],
     ['75%', 'warn'],
@@ -87,7 +93,7 @@ test('bar tones switch at 75% (warning) and 90% (critical)', () => {
 })
 
 test('narrows step by step, keeping bars as long as possible', () => {
-  const full = lineWidth(lines(500)[0])
+  const full = lineWidth(lineAt(lines(500)))
   const cases: Array<[number, number, string]> = [
     [full, 1, '5h █████████░ 92%'],
     [full - 1, 1, '5h █████ 92%'],
@@ -103,10 +109,10 @@ test('narrows step by step, keeping bars as long as possible', () => {
   for (const [columns, count, contains] of cases) {
     const out = lines(columns)
     expect(out.length).toBe(count)
-    expect(text(out[0])).toContain(contains)
+    expect(text(lineAt(out))).toContain(contains)
     if (columns >= 35) expect(out.every(l => lineWidth(l) <= columns)).toBe(true)
   }
-  expect(text(lines(62)[1]).startsWith('      work ')).toBe(true)
+  expect(text(lineAt(lines(62), 1)).startsWith('      work ')).toBe(true)
 })
 
 test('a 62-column terminal (57 body columns) keeps half bars and reset times for a long name', () => {
@@ -138,8 +144,8 @@ test('short reset times keep the largest unit', () => {
 
 test('a failed proxy read marks everything stale', () => {
   const out = lines(500, poolFile({ proxyOk: false }))
-  expect(text(out[0])).toContain('alice 5h~')
-  expect(text(out[0])).toContain('work wk~')
+  expect(text(lineAt(out))).toContain('alice 5h~')
+  expect(text(lineAt(out))).toContain('work wk~')
 })
 
 test('rejects files it does not understand', () => {
@@ -157,10 +163,17 @@ const bandProps = (bodyColumns: number) => ({
   maxRows: 10,
   bodyColumns,
   scroll: { offset: 0, bodyRows: 9, contentRows: 0 },
+  view: {},
+})
+const poolCommand = (args: string): CommandRunInput => ({
+  command: 'ccs-pool',
+  args,
+  origin: { kind: 'composer' },
+  presentation: { isFullscreen: false, columns: 120 },
 })
 
 /** Answers what a pool session asks of the engine; `store` stands for $.store across sessions. */
-function poolSession(on: Parameters<Parameters<typeof test>[1]>[1], store: Record<string, unknown>, file: () => string) {
+function poolSession(on: On, store: Record<string, unknown>, file: () => string) {
   mock.env(on, { CCS_SESSION_POOL_FILE: FILE })
   on('fs.read', (_$, e) => (e.path === FILE ? { value: file() } : { deny: 'ENOENT' }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
@@ -204,7 +217,7 @@ test('keeps the rows of mods beneath it in the band, such as cache-tax keepwarm'
   expect((await ui.find({ key: 'line-0' }))?.text).toContain('alice 5h')
   expect(await ui.keepsBeneath()).toBe(true)
 
-  await $.command.run({ command: 'ccs-pool', args: 'hide' })
+  await $.command.run(poolCommand('hide'))
   await ui.redraw(bandProps(200))
   expect(await ui.find({ key: 'line-0' })).toBeUndefined()
   expect(await ui.keepsBeneath()).toBe(true)
@@ -220,17 +233,17 @@ test('/ccs-pool hide hides the row and remembers it; /ccs-pool show brings it ba
   const ui = await $.ui.mount({ ...BAND, props: bandProps(200) })
   expect(await ui.find({ key: 'line-0' })).toBeDefined()
 
-  const hid = await $.command.run({ command: 'ccs-pool', args: 'hide' })
+  const hid = await $.command.run(poolCommand('hide'))
   expect(hid.text).toContain('Pool row hidden')
   expect(hid.isTextDisplayOnly).toBe(true)
   expect(store.hidden).toBe(true)
   await ui.redraw(bandProps(200))
   expect(await ui.find({ key: 'line-0' })).toBeUndefined()
 
-  const status = await $.command.run({ command: 'ccs-pool', args: '' })
+  const status = await $.command.run(poolCommand(''))
   expect(status.text).toContain('Pool row is hidden')
 
-  const shown = await $.command.run({ command: 'ccs-pool', args: ' SHOW ' })
+  const shown = await $.command.run(poolCommand(' SHOW '))
   expect(shown.text).toContain('Pool row shown')
   expect(store.hidden).toBe(false)
   await ui.redraw(bandProps(200))
@@ -270,7 +283,10 @@ test('draws nothing when the row is turned off', { options: { show_row: false } 
 })
 
 const LIST = { plugin: 'ccs-pool', surface: 'terminal', component: 'AbovePromptList' } as const
-const row = (plugin: string, text: string) => ({ plugin, tree: { type: 'Text', props: {}, children: [text] } }) as const
+const row = (plugin: string, text: string): { plugin: string; tree: RenderElement } => ({
+  plugin,
+  tree: { type: 'Text', props: {}, children: [text] },
+})
 const listProps = (rows: ReturnType<typeof row>[]) => ({
   rows,
   hasSurvey: false,
@@ -279,6 +295,7 @@ const listProps = (rows: ReturnType<typeof row>[]) => ({
   maxRows: 10,
   bodyColumns: 120,
   scroll: { offset: 0, bodyRows: 9, contentRows: 0 },
+  view: {},
 })
 /** Every Text in the drawn band, top to bottom. */
 async function bandTexts(ui: { drawn: () => Promise<unknown> }) {
