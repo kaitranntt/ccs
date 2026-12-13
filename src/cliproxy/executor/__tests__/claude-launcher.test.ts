@@ -12,6 +12,7 @@
 
 import { describe, expect, it, jest, beforeEach, afterEach, mock } from 'bun:test';
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ChildProcess } from 'child_process';
@@ -72,8 +73,10 @@ mock.module('../../../utils/browser', () => ({
   appendBrowserToolArgs: (args: string[]) => [...args, '--browser'],
 }));
 
+const mockGetProviderAccounts = jest.fn().mockReturnValue([]);
 mock.module('../../accounts/account-manager', () => ({
   getDefaultAccount: jest.fn().mockReturnValue(null),
+  getProviderAccounts: mockGetProviderAccounts,
 }));
 
 const mockSetupCleanupHandlers = jest.fn();
@@ -111,9 +114,12 @@ import { launchClaude } from '../claude-launcher';
 import {
   MIN_CLAUDE_MODS_VERSION,
   SESSION_NOTICES_MOD,
+  SESSION_POOL_MOD,
   getCachedClaudeCliVersion,
 } from '../claude-mods';
 import { SESSION_NOTICES_ENV, endSessionNotices } from '../../accounts/session-notices';
+import { SESSION_POOL_ENV, endSessionPool } from '../../accounts/session-pool';
+import { getCcsDir } from '../../../utils/config-manager';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -335,6 +341,141 @@ describe('launchClaude', () => {
 
       const spawnOpts = mockSpawn.mock.calls[0][2] as { env: NodeJS.ProcessEnv };
       expect(spawnOpts.env?.[SESSION_NOTICES_ENV]).toBeTruthy();
+    });
+  });
+
+  describe('ccs-pool mod on a TTY', () => {
+    const originalIsTTY = process.stderr.isTTY;
+    const modDir = (mod: string) =>
+      path.join(__dirname, '..', '..', '..', '..', 'claude-mods', mod);
+    const claudeAccount = (id: string, paused = false) => ({
+      id,
+      email: `${id}@example.test`,
+      tokenFile: `claude-${id}.json`,
+      isDefault: false,
+      paused,
+    });
+    let tmpDir: string;
+    let originalCcsHome: string | undefined;
+    let claudeCli: string;
+    let closedPort: number;
+
+    /** A port nothing listens on, so the pool reader never reaches a real proxy. */
+    async function findClosedPort(): Promise<number> {
+      const server = net.createServer();
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address() as net.AddressInfo;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      return port;
+    }
+
+    function claudeContext(): ClaudeLaunchContext {
+      return baseContext({ claudeCli, provider: 'claude', cfg: makeCfg({ port: closedPort }) });
+    }
+
+    function spawned(): { args: string[]; env: NodeJS.ProcessEnv } {
+      const [, args, opts] = mockSpawn.mock.calls[0] as [
+        string,
+        string[],
+        { env: NodeJS.ProcessEnv },
+      ];
+      return { args, env: opts.env };
+    }
+
+    function pluginDirs(args: string[]): string[] {
+      return args.flatMap((arg, i) => (arg === '--plugin-dir' ? [args[i + 1]] : []));
+    }
+
+    beforeEach(async () => {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-launcher-pool-test-'));
+      originalCcsHome = process.env.CCS_HOME;
+      process.env.CCS_HOME = tmpDir;
+      Object.defineProperty(process.stderr, 'isTTY', { value: true, configurable: true });
+      claudeCli = path.join(tmpDir, 'claude');
+      fs.writeFileSync(claudeCli, '#!/bin/sh\n');
+      getCachedClaudeCliVersion(claudeCli, () => MIN_CLAUDE_MODS_VERSION);
+      closedPort = await findClosedPort();
+      (mockSpawnResult.on as ReturnType<typeof jest.fn>).mockClear();
+      mockGetProviderAccounts.mockReset();
+      mockGetProviderAccounts.mockReturnValue([claudeAccount('alice'), claudeAccount('bob')]);
+    });
+
+    afterEach(() => {
+      endSessionPool();
+      endSessionNotices();
+      mockGetProviderAccounts.mockReset();
+      mockGetProviderAccounts.mockReturnValue([]);
+      Object.defineProperty(process.stderr, 'isTTY', {
+        value: originalIsTTY,
+        configurable: true,
+      });
+      if (originalCcsHome !== undefined) process.env.CCS_HOME = originalCcsHome;
+      else delete process.env.CCS_HOME;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    it('exports the pool file and loads ccs-pool beside ccs-notices for a Claude pool', async () => {
+      await launchClaude(claudeContext());
+
+      const { args, env } = spawned();
+      expect(pluginDirs(args)).toEqual([modDir(SESSION_NOTICES_MOD), modDir(SESSION_POOL_MOD)]);
+      expect(args.indexOf('--plugin-dir')).toBeLessThan(args.indexOf('--settings'));
+      const poolFile = env[SESSION_POOL_ENV];
+      expect(poolFile).toBeTruthy();
+      expect(path.dirname(poolFile as string)).toBe(
+        path.join(getCcsDir(), 'cache', 'session-pool')
+      );
+      expect(env[SESSION_NOTICES_ENV]).toBeTruthy();
+    });
+
+    it('stops the pool reader when Claude exits or fails to start', async () => {
+      await launchClaude(claudeContext());
+
+      const on = (mockSpawnResult.on as ReturnType<typeof jest.fn>).mock.calls as Array<
+        [string, unknown]
+      >;
+      expect(on).toContainEqual(['exit', endSessionPool]);
+      expect(on).toContainEqual(['error', endSessionPool]);
+    });
+
+    it('removes the pool file when spawn throws', async () => {
+      let poolFile: string | undefined;
+      mockSpawn.mockImplementationOnce(
+        (_cmd: string, _args: string[], opts: { env: NodeJS.ProcessEnv }) => {
+          poolFile = opts.env[SESSION_POOL_ENV];
+          throw new Error('ERR_INVALID_ARG_VALUE');
+        }
+      );
+
+      await expect(launchClaude(claudeContext())).rejects.toThrow('ERR_INVALID_ARG_VALUE');
+      expect(poolFile).toBeTruthy();
+      // Let the first read, still in flight at the throw, settle: it must not recreate the file.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(fs.existsSync(poolFile as string)).toBe(false);
+      expect(fs.existsSync(`${poolFile}.tmp`)).toBe(false);
+
+      // The session was ended, so the next launch starts a new pool reader.
+      mockSpawn.mockClear();
+      await launchClaude(claudeContext());
+      expect(spawned().env[SESSION_POOL_ENV]).toBeTruthy();
+    });
+
+    it('skips ccs-pool with fewer than two active Claude accounts', async () => {
+      mockGetProviderAccounts.mockReturnValue([claudeAccount('alice'), claudeAccount('bob', true)]);
+      await launchClaude(claudeContext());
+
+      const { args, env } = spawned();
+      expect(pluginDirs(args)).toEqual([modDir(SESSION_NOTICES_MOD)]);
+      expect(env[SESSION_POOL_ENV]).toBeUndefined();
+    });
+
+    it('skips ccs-pool for providers other than Claude', async () => {
+      await launchClaude(baseContext({ claudeCli, cfg: makeCfg({ port: closedPort }) }));
+
+      const { args, env } = spawned();
+      expect(pluginDirs(args)).toEqual([modDir(SESSION_NOTICES_MOD)]);
+      expect(env[SESSION_POOL_ENV]).toBeUndefined();
+      expect(mockGetProviderAccounts).not.toHaveBeenCalled();
     });
   });
 });

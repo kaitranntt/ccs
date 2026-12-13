@@ -145,6 +145,15 @@ export interface CliproxyManagementAuthFile {
   provider?: string;
   email?: string;
   name?: string;
+  disabled?: boolean;
+  /**
+   * Rate-limit headers of the last request this credential served (Claude:
+   * anthropic-ratelimit-unified-*), as CLIProxyAPI observed them.
+   */
+  quota?: {
+    observed_at?: string | null;
+    signals?: Record<string, string> | null;
+  } | null;
 }
 
 const cachedUsageQueueResponses = new Map<string, CliproxyUsageApiResponse>();
@@ -393,6 +402,24 @@ export async function fetchCliproxyAuthFiles(
   } catch {
     return null;
   }
+}
+
+/**
+ * Auth files with the HTTP status, so a caller can back off when the proxy
+ * rejects the management key. Null when the proxy can't be reached.
+ */
+export async function fetchCliproxyAuthFilesWithStatus(
+  port?: number
+): Promise<{ status: number; files: CliproxyManagementAuthFile[] | null } | null> {
+  const result = await fetchManagementJson<{ files?: CliproxyManagementAuthFile[] }>(
+    '/v0/management/auth-files',
+    port
+  );
+  if (!result) {
+    return null;
+  }
+  const files = result.ok && Array.isArray(result.data?.files) ? result.data.files : null;
+  return { status: result.status, files };
 }
 
 export const __testExports = {
