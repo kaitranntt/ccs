@@ -575,8 +575,8 @@
     },
     "loggerCoverage": {
       "filesWithCreateLogger": 71,
-      "totalSourceFiles": 847,
-      "coverageRatio": 0.0838,
+      "totalSourceFiles": 848,
+      "coverageRatio": 0.0837,
       "subdomainsWithZeroCreateLogger": [
         "api",
         "bin",

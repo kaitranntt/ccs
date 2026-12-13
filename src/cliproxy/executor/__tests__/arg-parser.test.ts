@@ -15,6 +15,7 @@ import {
   hasGitLabTokenLoginFlag,
   CCS_FLAGS,
   filterCcsFlags,
+  getClaudeEffortPassthroughArgs,
   parseExecutorFlags,
   validateFlagCombinations,
 } from '../arg-parser';
@@ -408,5 +409,42 @@ describe('validateFlagCombinations', () => {
     const flags = { ...baseFlags(), kiroAuthMethod: 'aws' as const };
     validateFlagCombinations(flags, { provider: 'gemini', compositeProviders: ['kiro'] }, []);
     expect(process.exitCode).toBe(0);
+  });
+});
+
+// ── getClaudeEffortPassthroughArgs ─────────────────────────────────────────────
+
+describe('getClaudeEffortPassthroughArgs', () => {
+  it('forwards a native effort level to Claude Code for the claude provider', () => {
+    expect(
+      getClaudeEffortPassthroughArgs('claude', { value: 'high', sourceFlag: '--effort' })
+    ).toEqual(['--effort', 'high']);
+  });
+
+  it('normalizes the level to lowercase', () => {
+    expect(
+      getClaudeEffortPassthroughArgs('claude', { value: 'XHigh', sourceFlag: '--effort' })
+    ).toEqual(['--effort', 'xhigh']);
+  });
+
+  it('forwards nothing for --thinking, other providers, budgets or non-native levels', () => {
+    expect(
+      getClaudeEffortPassthroughArgs('claude', { value: 'high', sourceFlag: '--thinking' })
+    ).toEqual([]);
+    expect(
+      getClaudeEffortPassthroughArgs('codex', { value: 'high', sourceFlag: '--effort' })
+    ).toEqual([]);
+    expect(
+      getClaudeEffortPassthroughArgs('gemini', { value: 'high', sourceFlag: '--effort' })
+    ).toEqual([]);
+    expect(
+      getClaudeEffortPassthroughArgs('claude', { value: 8192, sourceFlag: '--effort' })
+    ).toEqual([]);
+    expect(
+      getClaudeEffortPassthroughArgs('claude', { value: 'minimal', sourceFlag: '--effort' })
+    ).toEqual([]);
+    expect(
+      getClaudeEffortPassthroughArgs('claude', { value: undefined, sourceFlag: undefined })
+    ).toEqual([]);
   });
 });

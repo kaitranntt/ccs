@@ -15,6 +15,7 @@ import {
   getRemoteEnvVars,
   getCompositeEnvVars,
   applyThinkingConfig,
+  stripThinkingSuffixesFromModelEnv,
   applyClaudeAutoCompactWindow,
 } from '../config/config-generator';
 import { applyExtendedContextConfig } from '../config/extended-context-config';
@@ -61,6 +62,8 @@ export interface ProxyChainConfig {
   localPort: number;
   customSettingsPath?: string;
   thinkingOverride?: string | number;
+  /** Claude Code sets effort itself (--effort forwarded), so model env vars carry no thinking suffix */
+  claudeCodeOwnsEffort?: boolean;
   /** Extended context override: true = force on, false = force off, undefined = auto */
   extendedContextOverride?: boolean;
   verbose: boolean;
@@ -243,6 +246,7 @@ export function buildClaudeEnvironment(config: ProxyChainConfig): Record<string,
     localPort,
     customSettingsPath,
     thinkingOverride,
+    claudeCodeOwnsEffort,
     extendedContextOverride,
     codexReasoningPort,
     toolSanitizationPort,
@@ -361,6 +365,10 @@ export function buildClaudeEnvironment(config: ProxyChainConfig): Record<string,
   // Apply extended context suffix for 1M token context window
   // Auto-enabled for Gemini, opt-in for Claude (--1m flag)
   applyExtendedContextConfig(envVars, provider, extendedContextOverride);
+
+  if (claudeCodeOwnsEffort) {
+    envVars = stripThinkingSuffixesFromModelEnv(envVars);
+  }
 
   // Fallback compatibility for Codex:
   // CLIProxyAPI provider lookup recognizes model(level) suffix form, while CCS stores codex

@@ -20,6 +20,10 @@ import { resolveBrowserLaunchFlagResolution } from '../utils/browser';
 import type { BrowserLaunchOverride } from '../utils/browser';
 import { ValidationError } from '../errors/error-types';
 import { shouldPassthroughNativeCodexCommand } from './codex-passthrough';
+import {
+  NATIVE_CLAUDE_EFFORT_LEVELS,
+  NATIVE_CLAUDE_EFFORT_LEVEL_SET,
+} from '../shared/claude-effort-levels';
 export {
   CODEX_NATIVE_PASSTHROUGH_FLAGS,
   CODEX_NATIVE_PASSTHROUGH_SUBCOMMANDS,
@@ -206,9 +210,10 @@ export const CODEX_RUNTIME_REASONING_LEVELS = new Set([
   'xhigh',
 ]);
 
-export const NATIVE_CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-
-export const NATIVE_CLAUDE_EFFORT_LEVEL_SET = new Set<string>(NATIVE_CLAUDE_EFFORT_LEVELS);
+export {
+  NATIVE_CLAUDE_EFFORT_LEVELS,
+  NATIVE_CLAUDE_EFFORT_LEVEL_SET,
+} from '../shared/claude-effort-levels';
 
 // ========== Profile Detection ==========
 

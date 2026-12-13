@@ -69,7 +69,13 @@ import {
   resolveRuntimeThinkingOverride,
 } from './thinking-override-resolver';
 import { shouldStartHttpsTunnel } from './https-tunnel-policy';
-import { filterCcsFlags, parseExecutorFlags, validateFlagCombinations } from './arg-parser';
+import { isClaudeSubcommandInvocation } from '../../utils/claude-subcommand-detector';
+import {
+  filterCcsFlags,
+  getClaudeEffortPassthroughArgs,
+  parseExecutorFlags,
+  validateFlagCombinations,
+} from './arg-parser';
 import { resolveExecutorProxy, resolveExecutorProxyConfig } from './proxy-resolver';
 import { buildProxyChain } from './proxy-chain-builder';
 import { warnBrokenModels } from './model-warnings';
@@ -214,7 +220,17 @@ export async function execClaudeWithCLIProxy(
     );
   }
 
-  if (thinkingParse.sourceFlag === '--effort' && provider !== 'codex') {
+  const claudeEffortArgs = cfg.isComposite
+    ? []
+    : getClaudeEffortPassthroughArgs(provider, thinkingParse);
+  // Claude Code owns effort when --effort is forwarded, so no model thinking suffix is added.
+  const modelThinkingOverride = claudeEffortArgs.length > 0 ? 'off' : thinkingOverride;
+
+  if (
+    thinkingParse.sourceFlag === '--effort' &&
+    provider !== 'codex' &&
+    claudeEffortArgs.length === 0
+  ) {
     process.stderr.write(
       `${warn(
         '`--effort` is primarily for codex. Continuing as alias of `--thinking` for compatibility.'
@@ -475,7 +491,8 @@ export async function execClaudeWithCLIProxy(
     tunnelPort: tunnelPort ?? undefined,
     localPort: cfg.port,
     customSettingsPath: cfg.customSettingsPath,
-    thinkingOverride,
+    thinkingOverride: modelThinkingOverride,
+    claudeCodeOwnsEffort: claudeEffortArgs.length > 0,
     extendedContextOverride,
     verbose,
     isComposite: cfg.isComposite,
@@ -494,7 +511,7 @@ export async function execClaudeWithCLIProxy(
       proxyConfig,
       cfg,
       initialEnvVars,
-      thinkingOverride,
+      thinkingOverride: modelThinkingOverride,
       thinkingCfg,
       verbose,
       log,
@@ -520,7 +537,8 @@ export async function execClaudeWithCLIProxy(
     toolSanitizationPort: toolSanitizationPort ?? undefined,
     localPort: cfg.port,
     customSettingsPath: cfg.customSettingsPath,
-    thinkingOverride,
+    thinkingOverride: modelThinkingOverride,
+    claudeCodeOwnsEffort: claudeEffortArgs.length > 0,
     extendedContextOverride,
     verbose,
     isComposite: cfg.isComposite,
@@ -559,7 +577,11 @@ export async function execClaudeWithCLIProxy(
   }
 
   // 11b. Print thinking status feedback (TTY only, non-piped sessions)
-  if (process.stderr.isTTY) {
+  if (process.stderr.isTTY && claudeEffortArgs.length > 0) {
+    process.stderr.write(
+      `[i] Effort: ${claudeEffortArgs[1]} (flag: ${thinkingParse.sourceDisplay}, sent to Claude Code)\n`
+    );
+  } else if (process.stderr.isTTY) {
     const { thinkingLabel, sourceLabel } = buildThinkingStartupStatus(
       thinkingCfg,
       thinkingOverride,
@@ -571,7 +593,10 @@ export async function execClaudeWithCLIProxy(
   }
 
   // 12. Filter CCS flags, spawn Claude CLI, start quota monitor, wire cleanup
-  const claudeArgs = filterCcsFlags(argsWithoutBrowserFlags);
+  const forwardedArgs = filterCcsFlags(argsWithoutBrowserFlags);
+  const claudeArgs = isClaudeSubcommandInvocation(forwardedArgs)
+    ? forwardedArgs
+    : [...claudeEffortArgs, ...forwardedArgs];
   await launchClaude({
     claudeCli,
     claudeArgs,
