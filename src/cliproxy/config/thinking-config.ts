@@ -98,8 +98,8 @@ function applyThinkingSuffixForProvider(
   thinkingValue: string | number,
   provider?: CLIProxyProvider
 ): string {
-  if (provider === 'codex' && hasExtendedContextSuffix(model)) {
-    // Normalize effort on the base ID, keeping the harness context hint last.
+  if (hasExtendedContextSuffix(model)) {
+    // Suffix the base ID and keep the [1m] context hint last, where the [1m] checks look for it.
     return applyExtendedContextSuffix(
       applyThinkingSuffixForProvider(stripExtendedContextSuffix(model), thinkingValue, provider)
     );

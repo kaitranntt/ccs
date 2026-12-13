@@ -7,6 +7,7 @@ import {
   hasAnthropicExtendedContextEnabled,
   isAnthropicModelEnvKey,
   isExtendedContextModelEnvKey,
+  stripModelConfigurationSuffixes,
 } from '../../../src/shared/extended-context-utils';
 
 describe('Anthropic model env keys', () => {
@@ -117,5 +118,18 @@ describe('applyExtendedContextPreferenceToAnthropicModels', () => {
     expect(
       hasAnthropicExtendedContextEnabled({ ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-fable-5-1' })
     ).toBe(false);
+  });
+});
+
+describe('stripModelConfigurationSuffixes', () => {
+  it('strips [1m] and a thinking suffix in either order', () => {
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5(high)[1m]')).toBe('claude-opus-5-5');
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5[1m](high)')).toBe('claude-opus-5-5');
+  });
+
+  it('strips a lone suffix and leaves bare ids alone', () => {
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5[1m]')).toBe('claude-opus-5-5');
+    expect(stripModelConfigurationSuffixes(' claude-opus-5-5(8192) ')).toBe('claude-opus-5-5');
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5')).toBe('claude-opus-5-5');
   });
 });
