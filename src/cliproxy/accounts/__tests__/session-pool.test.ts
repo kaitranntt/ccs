@@ -270,6 +270,49 @@ describe('buildPoolSnapshot', () => {
     ]);
   });
 
+  it('never gives an idle account the reading of another account on the same email', () => {
+    const shared = [
+      {
+        id: 'personal',
+        email: 'me@example.test',
+        nickname: 'personal',
+        isDefault: false,
+        tokenFile: 'claude-me-1.json',
+      },
+      {
+        id: 'org',
+        email: 'me@example.test',
+        nickname: 'org',
+        isDefault: false,
+        tokenFile: 'claude-me-2.json',
+      },
+    ];
+    // Only the org account has served a request since the proxy started.
+    const files = [
+      { provider: 'claude', email: 'me@example.test', name: 'claude-me-1.json' },
+      authFile('me@example.test', { weekly: '0.70' }, undefined, 'claude-me-2.json'),
+    ];
+    const build = (probe: (id: string) => ClaudeQuotaResult | null) =>
+      buildPoolSnapshot({
+        accounts: shared,
+        authFiles: files,
+        remembered: new Map(),
+        probe,
+        proxyOk: true,
+        now: NOW,
+      }).accounts.map((a) => [a.name, a.source, a.weekly?.usedPercent ?? null]);
+
+    expect(build(() => null)).toEqual([
+      ['personal', 'none', null],
+      ['org', 'proxy', 70],
+    ]);
+    // The idle account keeps its own older probe rather than the other account's newer numbers.
+    expect(build((id) => (id === 'personal' ? probeResult(90, NOW - 3_600_000) : null))).toEqual([
+      ['personal', 'probe', 10],
+      ['org', 'proxy', 70],
+    ]);
+  });
+
   it('prefers a probe newer than the proxy reading', () => {
     const snapshot = buildPoolSnapshot({
       accounts: accounts.slice(1, 2),

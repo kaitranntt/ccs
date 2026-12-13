@@ -1,7 +1,7 @@
 {
   "scope": "src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
   "syncFs": {
-    "totalOccurrences": 2715,
+    "totalOccurrences": 2720,
     "filesAffected": 294,
     "hotpathOccurrences": 1163,
     "hotpathFilesAffected": 171,

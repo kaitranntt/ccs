@@ -98,18 +98,32 @@ function authFileKey(file: CliproxyManagementAuthFile): string {
   return email ? `email:${email}` : '';
 }
 
+/** Emails held by more than one account; such accounts are only matched by token file. */
+function sharedEmails(accounts: PoolAccount[]): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const account of accounts) {
+    const email = normalizeEmail(account.email);
+    if (!email) continue;
+    if (seen.has(email)) shared.add(email);
+    seen.add(email);
+  }
+  return shared;
+}
+
 /**
- * The account's remembered proxy reading: by token file first, since accounts can share an
- * email, else by email when exactly one remembered auth file has it.
+ * The account's remembered proxy reading: by token file first, else by email when no other
+ * account shares it and exactly one remembered auth file has it.
  */
 function rememberedFor(
   account: PoolAccount,
-  remembered: Map<string, RememberedReading>
+  remembered: Map<string, RememberedReading>,
+  shared: Set<string>
 ): RememberedReading | undefined {
   const byFile = remembered.get(account.tokenFile);
   if (byFile) return byFile;
   const email = normalizeEmail(account.email);
-  if (!email) return undefined;
+  if (!email || shared.has(email)) return undefined;
   const matches = [...remembered.values()].filter((r) => r.email === email);
   return matches.length === 1 ? matches[0] : undefined;
 }
@@ -192,11 +206,12 @@ export function buildPoolSnapshot(input: {
     }
   }
 
+  const shared = sharedEmails(input.accounts);
   const accounts = input.accounts
     .filter((account) => !account.paused)
     .map((account): PoolAccountSnapshot => {
       const candidates = [
-        rememberedFor(account, input.remembered),
+        rememberedFor(account, input.remembered, shared),
         readingFromProbe(input.probe(account.id)),
       ].filter((r): r is PoolReading => !!r);
       const best = candidates.sort((a, b) => b.observedAtMs - a.observedAtMs)[0];

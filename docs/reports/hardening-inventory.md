@@ -6,7 +6,7 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 
 | Metric | Value |
 |---|---:|
-| Sync fs occurrences (all) | 2715 |
+| Sync fs occurrences (all) | 2720 |
 | Sync fs files affected (all) | 294 |
 | Sync fs occurrences (runtime hotpaths) | 1163 |
 | Sync fs files affected (runtime hotpaths) | 171 |
