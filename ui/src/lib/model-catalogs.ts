@@ -260,6 +260,48 @@ export const MODEL_CATALOGS: Record<string, ProviderCatalog> = {
     defaultModel: 'gpt-5.4',
     models: [
       {
+        id: 'gpt-6.3-astra',
+        name: 'GPT-6.3 Astra',
+        description: 'Most capable model for complex coding and professional work.',
+        codexMaxEffort: 'max',
+        codexEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        codexServiceTiers: ['fast'],
+        presetMapping: {
+          default: 'gpt-6.3-astra',
+          opus: 'gpt-6.3-astra',
+          sonnet: 'gpt-6.3-astra',
+          haiku: 'gpt-5.4-mini',
+        },
+      },
+      {
+        id: 'gpt-6.2-astra',
+        name: 'GPT-6.2 Astra',
+        description: 'Most capable model for complex, demanding work.',
+        codexMaxEffort: 'max',
+        codexEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        codexServiceTiers: ['fast'],
+        presetMapping: {
+          default: 'gpt-6.2-astra',
+          opus: 'gpt-6.2-astra',
+          sonnet: 'gpt-6.2-astra',
+          haiku: 'gpt-5.4-mini',
+        },
+      },
+      {
+        id: 'gpt-6.2-sol',
+        name: 'GPT-6.2 Sol',
+        description: 'Workhorse model for coding and everyday work (500K context).',
+        codexMaxEffort: 'max',
+        codexEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        codexServiceTiers: ['fast'],
+        presetMapping: {
+          default: 'gpt-6.2-sol',
+          opus: 'gpt-6.2-sol',
+          sonnet: 'gpt-6.2-sol',
+          haiku: 'gpt-5.4-mini',
+        },
+      },
+      {
         id: 'gpt-6-astra',
         name: 'GPT-6 Astra',
         description: 'Most capable model for complex, demanding work.',
