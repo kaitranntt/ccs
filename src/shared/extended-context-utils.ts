@@ -84,9 +84,11 @@ export function isExtendedContextModelEnvKey(key: string): key is ExtendedContex
   return EXTENDED_CONTEXT_MODEL_ENV_KEY_SET.has(key);
 }
 
-/** Strip transient config suffixes so model IDs can be checked against catalogs. */
+/** Strip transient config suffixes (`[1m]`, `(level)`, in either order) so model IDs match catalogs. */
 export function stripModelConfigurationSuffixes(modelId: string): string {
-  return stripExtendedContextSuffix(modelId.trim()).replace(/\([^)]+\)$/, '');
+  return stripExtendedContextSuffix(
+    stripExtendedContextSuffix(modelId.trim()).replace(/\([^)]+\)$/, '')
+  );
 }
 
 /** Whether any saved Anthropic model mapping explicitly requests [1m]. */
