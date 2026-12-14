@@ -152,13 +152,18 @@ function toBunTestPath(relativePath) {
   return `./${relativePath}`;
 }
 
+// Bun takes the per-test timeout only from --timeout; bunfig.toml has no such setting.
+const TEST_TIMEOUT_ARGS = ['--timeout', '10000'];
+
 function getBunArgs(name, selected = selectBucket(name)) {
   const testPaths = selected.map(toBunTestPath);
 
   // Slow bucket forces sequential execution because it spawns subprocesses,
   // binds ports, and touches shared state — parallelism causes flakes.
   // Fast bucket keeps bun's default parallelism for speed.
-  return name === 'slow' ? ['test', '--max-concurrency=1', ...testPaths] : ['test', ...testPaths];
+  return name === 'slow'
+    ? ['test', ...TEST_TIMEOUT_ARGS, '--max-concurrency=1', ...testPaths]
+    : ['test', ...TEST_TIMEOUT_ARGS, ...testPaths];
 }
 
 function hasPollutingMockUsage(relativePath) {
