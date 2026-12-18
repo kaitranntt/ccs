@@ -32,6 +32,7 @@ export const PROVIDER_PRESET_IDS = [
   'runcrate',
   'obscurifyai',
   'cloudgpu',
+  'worldrouter',
 ] as const;
 
 export type ProviderPresetId = (typeof PROVIDER_PRESET_IDS)[number];
@@ -400,6 +401,19 @@ const RAW_PROVIDER_PRESET_DEFINITIONS: readonly ProviderPresetDefinition[] = [
     defaultModel: 'deepseek-v4.1-flash',
     apiKeyPlaceholder: 'sk-...',
     apiKeyHint: 'Create an API key at cloudgpu.app/api/console',
+    category: 'alternative',
+    requiresApiKey: true,
+    badge: 'OpenAI-compatible',
+  },
+  {
+    id: 'worldrouter',
+    name: 'WorldRouter',
+    description: 'OpenAI-compatible API for Claude, DeepSeek, Gemini and other models',
+    baseUrl: 'https://inference-api.worldrouter.ai/v1',
+    defaultProfileName: 'worldrouter',
+    defaultModel: 'claude-opus-5-5:value-lite',
+    apiKeyPlaceholder: 'sk-...',
+    apiKeyHint: 'Create an API key at www.worldrouter.ai/dashboard/api-keys',
     category: 'alternative',
     requiresApiKey: true,
     badge: 'OpenAI-compatible',
