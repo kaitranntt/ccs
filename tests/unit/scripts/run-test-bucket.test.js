@@ -42,7 +42,13 @@ describe('run-test-bucket', () => {
     expect(matching).toHaveLength(1);
     expect(matching[0].label).toBe(file);
     expect(matching[0].selected).toEqual([file]);
-    expect(matching[0].bunArgs).toEqual(['test', '--max-concurrency=1', `./${file}`]);
+    expect(matching[0].bunArgs).toEqual([
+      'test',
+      '--timeout',
+      '10000',
+      '--max-concurrency=1',
+      `./${file}`,
+    ]);
   });
 
   test('forces npm tests into the slow bucket', () => {
@@ -63,6 +69,8 @@ describe('run-test-bucket', () => {
 
     expect(args).toEqual([
       'test',
+      '--timeout',
+      '10000',
       './tests/unit/example.test.ts',
       './src/cliproxy/types/__tests__/types-backward-compat.test.ts',
     ]);
@@ -71,7 +79,13 @@ describe('run-test-bucket', () => {
   test('keeps slow bucket concurrency flag before explicit test paths', () => {
     const args = bucket.getBunArgs('slow', ['tests/integration/example.test.ts']);
 
-    expect(args).toEqual(['test', '--max-concurrency=1', './tests/integration/example.test.ts']);
+    expect(args).toEqual([
+      'test',
+      '--timeout',
+      '10000',
+      '--max-concurrency=1',
+      './tests/integration/example.test.ts',
+    ]);
   });
 
   test('runs pure src tests in the shared run while isolating polluting mock suites', () => {
@@ -95,12 +109,16 @@ describe('run-test-bucket', () => {
     ]);
     expect(runs[0].bunArgs).toEqual([
       'test',
+      '--timeout',
+      '10000',
       './tests/unit/scripts/run-test-bucket.test.js',
       './src/cliproxy/types/__tests__/types-backward-compat.test.ts',
       './src/errors/__tests__/error-types.test.ts',
     ]);
     expect(runs[1].bunArgs).toEqual([
       'test',
+      '--timeout',
+      '10000',
       './src/cliproxy/routing/__tests__/routing-strategy.test.ts',
     ]);
     expect(runs[1].quietOnPass).toBe(true);

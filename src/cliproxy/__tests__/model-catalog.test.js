@@ -395,6 +395,21 @@ describe('Model Catalog', () => {
       });
       assert.deepStrictEqual(astra.codexServiceTiers, ['fast']);
     });
+    it('includes GPT-6.3 Astra, GPT-6.2 Astra, and GPT-6.2 Sol with max effort and fast mode', () => {
+      const expected = { 'gpt-6.3-astra': 272000, 'gpt-6.2-astra': 272000, 'gpt-6.2-sol': 500000 };
+      for (const [id, contextWindow] of Object.entries(expected)) {
+        const model = modelCatalog.MODEL_CATALOG.codex.models.find((m) => m.id === id);
+        assert(model, `Should include ${id}`);
+        assert.strictEqual(model.contextWindow, contextWindow);
+        assert.deepStrictEqual(model.thinking, {
+          type: 'levels',
+          levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+          maxLevel: 'max',
+          dynamicAllowed: false,
+        });
+        assert.deepStrictEqual(model.codexServiceTiers, ['fast']);
+      }
+    });
     it('includes GPT-6.1 Sol with 1.05M context, max effort level, and fast mode', () => {
       const sol61 = modelCatalog.MODEL_CATALOG.codex.models.find((m) => m.id === 'gpt-6.1-sol');
       assert(sol61, 'Should include GPT-6.1 Sol');
@@ -467,6 +482,9 @@ describe('Model Catalog', () => {
       const { MODEL_CATALOG } = modelCatalog;
       const ids = MODEL_CATALOG.codex.models.map((m) => m.id);
       assert.deepStrictEqual(ids, [
+        'gpt-6.3-astra',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
         'gpt-6-astra',
         'gpt-6.1-sol',
         'gpt-6-sol',
