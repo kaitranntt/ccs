@@ -48,6 +48,23 @@ describe('applyThinkingSuffix', () => {
     const result = applyThinkingSuffix('gpt-4o-mini', 'low');
     expect(result).toBe('gpt-4o-mini(low)');
   });
+
+  it('should not add a second suffix to a pinned model(level)[1m]', () => {
+    expect(applyThinkingSuffix('claude-opus-5-5(high)[1m]', 'high')).toBe(
+      'claude-opus-5-5(high)[1m]'
+    );
+    expect(applyThinkingSuffix('claude-opus-5-5(8192)[1m]', 'low')).toBe(
+      'claude-opus-5-5(8192)[1m]'
+    );
+  });
+
+  it('should put the suffix before [1m] so the context hint stays last', () => {
+    expect(applyThinkingSuffix('claude-opus-5-5[1m]', 'high')).toBe('claude-opus-5-5(high)[1m]');
+    expect(applyThinkingSuffix('claude-sonnet-5-5[1m]', 8192)).toBe('claude-sonnet-5-5(8192)[1m]');
+    expect(applyThinkingSuffix('claude-opus-5-5[1m](high)', 'low')).toBe(
+      'claude-opus-5-5(high)[1m]'
+    );
+  });
 });
 
 // ========================================
@@ -206,6 +223,20 @@ describe('applyThinkingConfig - composite variant integration', () => {
     expect(result.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('claude-haiku-4-5-20251001');
     // ANTHROPIC_MODEL is validated: 'medium' → 8192 for budget-type models
     expect(result.ANTHROPIC_MODEL).toBe('claude-sonnet-4-5-thinking(8192)');
+  });
+
+  it('should not double the suffix on a pinned claude model(level)[1m]', () => {
+    const result = applyThinkingConfig(
+      {
+        ANTHROPIC_MODEL: 'claude-opus-5-5(high)[1m]',
+        ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5(high)[1m]',
+      },
+      'claude' as CLIProxyProvider,
+      'high'
+    );
+
+    expect(result.ANTHROPIC_MODEL).toBe('claude-opus-5-5(high)[1m]');
+    expect(result.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe('claude-opus-5-5(high)[1m]');
   });
 
   it('should apply partial per-tier thinking (only some tiers specified)', () => {

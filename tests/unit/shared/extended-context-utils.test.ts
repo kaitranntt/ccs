@@ -4,9 +4,13 @@ import {
   ANTHROPIC_MODEL_ENV_KEYS,
   EXTENDED_CONTEXT_MODEL_ENV_KEYS,
   applyExtendedContextPreferenceToAnthropicModels,
+  applyExtendedContextSuffix,
   hasAnthropicExtendedContextEnabled,
+  hasExtendedContextSuffix,
   isAnthropicModelEnvKey,
   isExtendedContextModelEnvKey,
+  stripExtendedContextSuffix,
+  stripModelConfigurationSuffixes,
 } from '../../../src/shared/extended-context-utils';
 
 describe('Anthropic model env keys', () => {
@@ -117,5 +121,39 @@ describe('applyExtendedContextPreferenceToAnthropicModels', () => {
     expect(
       hasAnthropicExtendedContextEnabled({ ANTHROPIC_DEFAULT_FABLE_MODEL: 'claude-fable-5-1' })
     ).toBe(false);
+  });
+});
+
+describe('stripModelConfigurationSuffixes', () => {
+  it('strips [1m] and a thinking suffix in either order', () => {
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5(high)[1m]')).toBe('claude-opus-5-5');
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5[1m](high)')).toBe('claude-opus-5-5');
+  });
+
+  it('strips a lone suffix and leaves bare ids alone', () => {
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5[1m]')).toBe('claude-opus-5-5');
+    expect(stripModelConfigurationSuffixes(' claude-opus-5-5(8192) ')).toBe('claude-opus-5-5');
+    expect(stripModelConfigurationSuffixes('claude-opus-5-5')).toBe('claude-opus-5-5');
+  });
+});
+
+describe('extended-context suffix normalization with thinking suffixes', () => {
+  it('detects and strips [1m] before a thinking suffix or duplicated at both ends', () => {
+    expect(hasExtendedContextSuffix('claude-opus-5-5[1m](high)')).toBe(true);
+    expect(hasExtendedContextSuffix('claude-opus-5-5[1m](high)[1m]')).toBe(true);
+    expect(stripExtendedContextSuffix('claude-opus-5-5[1m](high)')).toBe('claude-opus-5-5(high)');
+    expect(stripExtendedContextSuffix('claude-opus-5-5[1m](high)[1m]')).toBe(
+      'claude-opus-5-5(high)'
+    );
+  });
+
+  it('normalizes [1m] to the end without duplicating and preserves canonical casing', () => {
+    expect(applyExtendedContextSuffix('claude-opus-5-5[1m](high)')).toBe(
+      'claude-opus-5-5(high)[1m]'
+    );
+    expect(applyExtendedContextSuffix('claude-opus-5-5[1m](high)[1m]')).toBe(
+      'claude-opus-5-5(high)[1m]'
+    );
+    expect(applyExtendedContextSuffix('gemini-2.5-pro[1M]')).toBe('gemini-2.5-pro[1M]');
   });
 });

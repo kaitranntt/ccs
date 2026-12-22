@@ -56,22 +56,44 @@ export function isNativeGeminiModel(modelId: string): boolean {
   return modelId.toLowerCase().startsWith('gemini-');
 }
 
-/** Check if model already has [1m] suffix. */
+/** Check if model already has [1m] suffix (trailing or before a trailing thinking suffix). */
 export function hasExtendedContextSuffix(model: string): boolean {
-  return model.toLowerCase().endsWith(EXTENDED_CONTEXT_SUFFIX.toLowerCase());
+  return Boolean(model) && stripExtendedContextSuffix(model) !== model;
 }
 
-/** Apply [1m] suffix to model if not already present. */
+/** Apply [1m] suffix to model, normalizing any pre-existing [1m] to sit last without duplication. */
 export function applyExtendedContextSuffix(model: string): string {
   if (!model) return model;
-  if (hasExtendedContextSuffix(model)) return model;
-  return `${model}${EXTENDED_CONTEXT_SUFFIX}`;
+  const stripped = stripExtendedContextSuffix(model);
+  // Preserve existing trailing [1m]/[1M] casing when already canonical and non-duplicated.
+  if (
+    model.toLowerCase().endsWith(EXTENDED_CONTEXT_SUFFIX) &&
+    stripped.length + EXTENDED_CONTEXT_SUFFIX.length === model.length
+  ) {
+    return model;
+  }
+  return `${stripped}${EXTENDED_CONTEXT_SUFFIX}`;
 }
 
-/** Strip [1m] suffix from model string. */
+/**
+ * Strip [1m] suffix from model string, whether trailing (`model[1m]`, `model(high)[1m]`)
+ * or immediately before a trailing thinking suffix (`model[1m](high)`).
+ */
 export function stripExtendedContextSuffix(model: string): string {
   if (!model) return model;
-  return hasExtendedContextSuffix(model) ? model.slice(0, -EXTENDED_CONTEXT_SUFFIX.length) : model;
+  let current = model;
+  while (current.toLowerCase().endsWith(EXTENDED_CONTEXT_SUFFIX)) {
+    current = current.slice(0, -EXTENDED_CONTEXT_SUFFIX.length);
+  }
+  const thinkingMatch = current.match(/\([^)]+\)$/);
+  if (thinkingMatch) {
+    let prefix = current.slice(0, -thinkingMatch[0].length);
+    while (prefix.toLowerCase().endsWith(EXTENDED_CONTEXT_SUFFIX)) {
+      prefix = prefix.slice(0, -EXTENDED_CONTEXT_SUFFIX.length);
+    }
+    return `${prefix}${thinkingMatch[0]}`;
+  }
+  return current;
 }
 
 /** True when key belongs to Anthropic model mapping state. */
@@ -84,7 +106,7 @@ export function isExtendedContextModelEnvKey(key: string): key is ExtendedContex
   return EXTENDED_CONTEXT_MODEL_ENV_KEY_SET.has(key);
 }
 
-/** Strip transient config suffixes so model IDs can be checked against catalogs. */
+/** Strip transient config suffixes (`[1m]`, `(level)`, in either order) so model IDs match catalogs. */
 export function stripModelConfigurationSuffixes(modelId: string): string {
   return stripExtendedContextSuffix(modelId.trim()).replace(/\([^)]+\)$/, '');
 }

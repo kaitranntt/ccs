@@ -33,7 +33,7 @@ const CODEX_TUNING_SUFFIX_REGEX =
  * Codex may carry effort/service-tier suffixes in legacy "(high)" or current "-high-fast" forms.
  */
 function normalizeModelForThinkingLookup(model: string, provider: CLIProxyProvider): string {
-  const withoutExtendedContext = model.replace(/\[1m\]$/i, '').trim();
+  const withoutExtendedContext = stripExtendedContextSuffix(model.trim());
   const providerNormalized = normalizeModelIdForProvider(withoutExtendedContext, provider);
 
   if (provider !== 'codex') return providerNormalized;
@@ -119,8 +119,8 @@ function applyThinkingSuffixForProvider(
   thinkingValue: string | number,
   provider?: CLIProxyProvider
 ): string {
-  if (provider === 'codex' && hasExtendedContextSuffix(model)) {
-    // Normalize effort on the base ID, keeping the harness context hint last.
+  if (hasExtendedContextSuffix(model)) {
+    // Suffix the base ID and keep the [1m] context hint last, where the [1m] checks look for it.
     return applyExtendedContextSuffix(
       applyThinkingSuffixForProvider(stripExtendedContextSuffix(model), thinkingValue, provider)
     );
