@@ -5,6 +5,8 @@ import * as path from 'node:path';
 import {
   MIN_CLAUDE_MODS_VERSION,
   SESSION_NOTICES_MOD,
+  SESSION_POOL_MOD,
+  buildBundledModArgs,
   buildSessionNoticesModArgs,
   getBundledClaudeModDir,
   getCachedClaudeCliVersion,
@@ -71,6 +73,45 @@ describe('buildSessionNoticesModArgs', () => {
       []
     );
     expect(readVersion).not.toHaveBeenCalled();
+  });
+});
+
+describe('buildBundledModArgs', () => {
+  it('loads ccs-notices and ccs-pool together with one version check', () => {
+    let checks = 0;
+    const args = buildBundledModArgs(fakeClaude, [SESSION_NOTICES_MOD, SESSION_POOL_MOD], {
+      packageRoot: repoRoot,
+      readVersion: () => {
+        checks++;
+        return MIN_CLAUDE_MODS_VERSION;
+      },
+    });
+    expect(args).toEqual([
+      '--plugin-dir',
+      path.join(repoRoot, 'claude-mods', SESSION_NOTICES_MOD),
+      '--plugin-dir',
+      path.join(repoRoot, 'claude-mods', SESSION_POOL_MOD),
+    ]);
+    expect(checks).toBe(1);
+  });
+
+  it('skips mods the package lacks', () => {
+    const readVersion = () => MIN_CLAUDE_MODS_VERSION;
+    expect(
+      buildBundledModArgs(fakeClaude, ['no-such-mod', SESSION_POOL_MOD], {
+        packageRoot: repoRoot,
+        readVersion,
+      })
+    ).toEqual(['--plugin-dir', path.join(repoRoot, 'claude-mods', SESSION_POOL_MOD)]);
+  });
+
+  it('adds nothing for an old Claude Code', () => {
+    expect(
+      buildBundledModArgs(fakeClaude, [SESSION_POOL_MOD], {
+        packageRoot: repoRoot,
+        readVersion: () => '2.1.289',
+      })
+    ).toEqual([]);
   });
 });
 
