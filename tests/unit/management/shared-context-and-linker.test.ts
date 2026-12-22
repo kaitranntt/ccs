@@ -324,6 +324,9 @@ describe('shared-manager project-context-sync, project-memory-sync, and shared-d
       fs.writeFileSync(path.join(claudeCache, 'cached.json'), '{"v":1}', 'utf8');
       fs.writeFileSync(path.join(claudeCustom, 'plugin.json'), '{"name":"demo"}', 'utf8');
       fs.writeFileSync(path.join(claudePlugins, 'known_marketplaces.json'), '{}', 'utf8');
+      fs.writeFileSync(path.join(claudePlugins, 'plugin-directory-cache-v2.json'), '{}', 'utf8');
+      fs.writeFileSync(path.join(claudePlugins, 'plugin-directory-bindings.json'), '{}', 'utf8');
+      fs.writeFileSync(path.join(claudePlugins, 'up-to-date-pins.json'), '{}', 'utf8');
       fs.writeFileSync(path.join(claudePlugins, 'extra.txt'), 'extra', 'utf8');
 
       ensureSharedDirectories(roots);
@@ -343,6 +346,9 @@ describe('shared-manager project-context-sync, project-memory-sync, and shared-d
       expect(itemNames).toContain('custom-dir');
       expect(itemNames).toContain('extra.txt');
       expect(itemNames).not.toContain('known_marketplaces.json');
+      expect(itemNames).not.toContain('plugin-directory-cache-v2.json');
+      expect(itemNames).not.toContain('plugin-directory-bindings.json');
+      expect(itemNames).not.toContain('up-to-date-pins.json');
       expect(itemNames).not.toContain('ignored.ccs-write-tmp');
 
       const workPath = instanceDir('work-plugins');

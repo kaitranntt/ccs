@@ -1629,6 +1629,53 @@ describe('SharedManager', () => {
       // The legacy symlink must have been removed and not recreated
       expect(fs.existsSync(path.join(instancePluginsDir, '.last_inuse_sweep'))).toBe(false);
     });
+
+    it('treats plugin-directory metadata and pin files as instance-local, unlinking legacy symlinks and preserving real files', () => {
+      const pluginDirectoryFiles = [
+        'plugin-directory-cache-v2.json',
+        'plugin-directory-bindings.json',
+        'up-to-date-pins.json',
+      ];
+      const globalPluginsDir = path.join(claudeDir(), 'plugins');
+      fs.mkdirSync(globalPluginsDir, { recursive: true });
+      for (const fileName of pluginDirectoryFiles) {
+        fs.writeFileSync(path.join(globalPluginsDir, fileName), `{"global":"${fileName}"}`, 'utf8');
+      }
+
+      const legacyInstancePath = instanceDir('legacy-linked');
+      const legacyInstancePluginsDir = path.join(legacyInstancePath, 'plugins');
+      fs.mkdirSync(legacyInstancePluginsDir, { recursive: true });
+      for (const fileName of pluginDirectoryFiles) {
+        fs.symlinkSync(
+          path.join(globalPluginsDir, fileName),
+          path.join(legacyInstancePluginsDir, fileName),
+          'file'
+        );
+      }
+
+      const realInstancePath = instanceDir('real-local');
+      const realInstancePluginsDir = path.join(realInstancePath, 'plugins');
+      fs.mkdirSync(realInstancePluginsDir, { recursive: true });
+      for (const fileName of pluginDirectoryFiles) {
+        fs.writeFileSync(
+          path.join(realInstancePluginsDir, fileName),
+          `{"local":"${fileName}"}`,
+          'utf8'
+        );
+      }
+
+      const manager = new SharedManager();
+      manager.linkSharedDirectories(legacyInstancePath);
+      manager.linkSharedDirectories(realInstancePath);
+
+      for (const fileName of pluginDirectoryFiles) {
+        expect(fs.existsSync(path.join(globalPluginsDir, fileName))).toBe(true);
+        expect(fs.existsSync(path.join(legacyInstancePluginsDir, fileName))).toBe(false);
+        const realFilePath = path.join(realInstancePluginsDir, fileName);
+        expect(fs.lstatSync(realFilePath).isSymbolicLink()).toBe(false);
+        expect(fs.readFileSync(realFilePath, 'utf8')).toBe(`{"local":"${fileName}"}`);
+      }
+    });
   });
 
   describe('migrateToSharedSettings backup safety (#1848)', () => {
