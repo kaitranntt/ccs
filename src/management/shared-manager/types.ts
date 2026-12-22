@@ -86,6 +86,9 @@ export const SHARED_PLUGIN_ENTRIES: readonly SharedItem[] = [
 export const INSTANCE_LOCAL_PLUGIN_METADATA_FILES = new Set([
   'known_marketplaces.json',
   '.last_inuse_sweep',
+  'plugin-directory-cache-v2.json',
+  'plugin-directory-bindings.json',
+  'up-to-date-pins.json',
 ]);
 
 /**
