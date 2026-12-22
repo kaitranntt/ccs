@@ -25,7 +25,8 @@ import {
 } from '../auth/auth-types';
 import type { UnifiedConfig } from '../../config/unified-config-types';
 import { PROXY_CLI_FLAGS } from '../proxy/proxy-config-resolver';
-import { parseThinkingOverride } from './thinking-arg-parser';
+import { parseThinkingOverride, type ThinkingParseResult } from './thinking-arg-parser';
+import { NATIVE_CLAUDE_EFFORT_LEVEL_SET } from '../../shared/claude-effort-levels';
 
 // Inlined from antigravity-responsibility.ts to avoid pulling in unified-config-loader
 // (which requires js-yaml at runtime). Keep in sync if ANTIGRAVITY_ACCEPT_RISK_FLAGS changes.
@@ -149,6 +150,21 @@ export function filterCcsFlags(args: string[]): string[] {
       return false;
     return true;
   });
+}
+
+/**
+ * Claude Code args that carry a native `--effort` level through to the session.
+ * filterCcsFlags strips `--effort` (it is also a `--thinking` alias), so without
+ * this the Claude provider's session never sees the requested effort.
+ */
+export function getClaudeEffortPassthroughArgs(
+  provider: string,
+  thinkingParse: Pick<ThinkingParseResult, 'value' | 'sourceFlag'>
+): string[] {
+  if (provider !== 'claude' || thinkingParse.sourceFlag !== '--effort') return [];
+  if (typeof thinkingParse.value !== 'string') return [];
+  const level = thinkingParse.value.toLowerCase();
+  return NATIVE_CLAUDE_EFFORT_LEVEL_SET.has(level) ? ['--effort', level] : [];
 }
 
 // ── ParsedExecutorFlags ───────────────────────────────────────────────────────

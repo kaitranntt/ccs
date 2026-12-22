@@ -61,7 +61,7 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 | typed-error adoption (P4 locked subdomains) | 93.3% (28/30), target 40% |
 | hotpath console.error/warn occurrences | 268 (594 total, 326 CLI-UX exempt) |
 | hotpath console.error/warn files | 83 |
-| files with createLogger | 72/848 |
+| files with createLogger | 72/849 |
 | subdomains with zero createLogger | 13 (api, bin, channels, cliproxy, cliproxy/binary, cliproxy/config, cliproxy/management, cliproxy/model-catalog-data, cliproxy/types, config, dispatcher, shared, types) |
 | files > 400 LOC | 88 |
 | files > 600 LOC | 33 |
