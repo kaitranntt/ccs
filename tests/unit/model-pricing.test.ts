@@ -405,16 +405,22 @@ describe('model-pricing', () => {
       expect(sonnet5.cacheCreationPerMillion).toBe(2.5);
       expect(sonnet5.cacheReadPerMillion).toBe(0.2);
     });
-    it('should return Sonnet 5 rates for every Claude Sonnet 5.5 id variant', () => {
-      // Sonnet 5.5 keeps Sonnet 5's $2/$10 pricing; none of these ids may fall
-      // through to the $3/$15 unknown-model fallback.
-      for (const id of ['claude-sonnet-5-5', 'claude-sonnet-5-5-thinking', 'claude-sonnet-5.5']) {
-        const sonnet55 = getModelPricing(id);
-        expect(sonnet55.inputPerMillion).toBe(2.0);
-        expect(sonnet55.outputPerMillion).toBe(10.0);
-        expect(sonnet55.cacheCreationPerMillion).toBe(2.5);
-        expect(sonnet55.cacheReadPerMillion).toBe(0.2);
-        expect(sonnet55.serviceTiers).toBeUndefined();
+    it('should return $2/$10 with a 0.05x cache read for every Claude Sonnet 5.6 and 5.5 id variant', () => {
+      // None of these ids may fall through to the $3/$15 unknown-model fallback.
+      for (const id of [
+        'claude-sonnet-5-6',
+        'claude-sonnet-5-6-thinking',
+        'claude-sonnet-5.6',
+        'claude-sonnet-5-5',
+        'claude-sonnet-5-5-thinking',
+        'claude-sonnet-5.5',
+      ]) {
+        const sonnet = getModelPricing(id);
+        expect(sonnet.inputPerMillion).toBe(2.0);
+        expect(sonnet.outputPerMillion).toBe(10.0);
+        expect(sonnet.cacheCreationPerMillion).toBe(2.5);
+        expect(sonnet.cacheReadPerMillion).toBe(0.1);
+        expect(sonnet.serviceTiers).toBeUndefined();
         expect(hasCustomPricing(id)).toBe(true);
       }
       // Date-stamped ids resolve via stripDateSuffix.
@@ -434,6 +440,29 @@ describe('model-pricing', () => {
       }
       expect(getModelPricing('claude-haiku-4-5').inputPerMillion).toBe(1.0);
     });
+    it('should return correct pricing for Claude Opus 5.6 and fast mode', () => {
+      const opus56 = getModelPricing('claude-opus-5-6');
+      expect(opus56.inputPerMillion).toBe(4.0);
+      expect(opus56.outputPerMillion).toBe(20.0);
+      expect(opus56.cacheCreationPerMillion).toBe(5.0);
+      expect(opus56.cacheReadPerMillion).toBe(0.2);
+
+      const opus56Dot = getModelPricing('claude-opus-5.6');
+      expect(opus56Dot.inputPerMillion).toBe(4.0);
+      expect(opus56Dot.outputPerMillion).toBe(20.0);
+      expect(opus56Dot.cacheCreationPerMillion).toBe(5.0);
+      expect(opus56Dot.cacheReadPerMillion).toBe(0.2);
+      expect(opus56Dot.serviceTiers).toBeUndefined();
+      // Dotted GHCP ID does not have fast mode and falls through to base rates
+      expect(getModelPricing('claude-opus-5.6', { serviceTier: 'fast' })).toEqual(opus56Dot);
+
+      const opus56Fast = getModelPricing('claude-opus-5-6', { serviceTier: 'fast' });
+      expect(opus56Fast.inputPerMillion).toBe(8.0);
+      expect(opus56Fast.outputPerMillion).toBe(40.0);
+      expect(opus56Fast.cacheCreationPerMillion).toBe(10.0);
+      expect(opus56Fast.cacheReadPerMillion).toBe(0.4);
+    });
+
     it('should return correct pricing for Claude Opus 5.5 and fast mode', () => {
       const opus55 = getModelPricing('claude-opus-5-5');
       expect(opus55.inputPerMillion).toBe(4.0);
