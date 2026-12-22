@@ -146,8 +146,10 @@ export function applyExtendedContextConfig(
       continue;
     }
 
-    if (hasExtendedContextSuffix(value) && !supportsExtendedContext(provider, modelId)) {
-      envVars[key] = stripExtendedContextSuffix(value);
+    if (hasExtendedContextSuffix(value)) {
+      envVars[key] = supportsExtendedContext(provider, modelId)
+        ? applyExtendedContextSuffixShared(value)
+        : stripExtendedContextSuffix(value);
     }
   }
 

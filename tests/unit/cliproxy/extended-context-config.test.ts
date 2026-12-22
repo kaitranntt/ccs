@@ -140,4 +140,36 @@ describe('applyExtendedContextConfig after a thinking suffix', () => {
   it('adds [1m] after the suffix with --1m on a bare model', () => {
     expect(launch('claude-opus-5-5', true)).toBe('claude-opus-5-5(high)[1m]');
   });
+
+  it('normalizes [1m] before a thinking suffix without duplicating under --1m', () => {
+    const env = applyThinkingConfig(
+      { ANTHROPIC_MODEL: 'claude-opus-5-5[1m](high)' },
+      'claude',
+      'low'
+    );
+    applyExtendedContextConfig(env, 'claude', true);
+    expect(env.ANTHROPIC_MODEL).toBe('claude-opus-5-5(low)[1m]');
+  });
+
+  it('strips [1m] before a thinking suffix under --no-1m after applyThinkingConfig', () => {
+    const env = applyThinkingConfig(
+      { ANTHROPIC_MODEL: 'claude-opus-5-5[1m](high)' },
+      'claude',
+      'low'
+    );
+    applyExtendedContextConfig(env, 'claude', false);
+    expect(env.ANTHROPIC_MODEL).toBe('claude-opus-5-5(low)');
+  });
+
+  it('normalizes [1m] before a thinking suffix in auto mode', () => {
+    const env: NodeJS.ProcessEnv = { ANTHROPIC_MODEL: 'claude-opus-5-5[1m](high)' };
+    applyExtendedContextConfig(env, 'claude');
+    expect(env.ANTHROPIC_MODEL).toBe('claude-opus-5-5(high)[1m]');
+  });
+
+  it('strips [1m] before a thinking suffix with --no-1m directly', () => {
+    const env: NodeJS.ProcessEnv = { ANTHROPIC_MODEL: 'claude-opus-5-5[1m](high)' };
+    applyExtendedContextConfig(env, 'claude', false);
+    expect(env.ANTHROPIC_MODEL).toBe('claude-opus-5-5(high)');
+  });
 });

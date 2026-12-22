@@ -61,6 +61,9 @@ describe('applyThinkingSuffix', () => {
   it('should put the suffix before [1m] so the context hint stays last', () => {
     expect(applyThinkingSuffix('claude-opus-5-5[1m]', 'high')).toBe('claude-opus-5-5(high)[1m]');
     expect(applyThinkingSuffix('claude-sonnet-5-5[1m]', 8192)).toBe('claude-sonnet-5-5(8192)[1m]');
+    expect(applyThinkingSuffix('claude-opus-5-5[1m](high)', 'low')).toBe(
+      'claude-opus-5-5(high)[1m]'
+    );
   });
 });
 

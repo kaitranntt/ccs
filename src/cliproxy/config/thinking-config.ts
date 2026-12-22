@@ -33,7 +33,7 @@ const CODEX_TUNING_SUFFIX_REGEX =
  * Codex may carry effort/service-tier suffixes in legacy "(high)" or current "-high-fast" forms.
  */
 function normalizeModelForThinkingLookup(model: string, provider: CLIProxyProvider): string {
-  const withoutExtendedContext = model.replace(/\[1m\]$/i, '').trim();
+  const withoutExtendedContext = stripExtendedContextSuffix(model.trim());
   const providerNormalized = normalizeModelIdForProvider(withoutExtendedContext, provider);
 
   if (provider !== 'codex') return providerNormalized;
