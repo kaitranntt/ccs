@@ -16,16 +16,18 @@ describe('claude preset utils', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the claude catalog default on Sonnet 5.5 while exposing recent Claude models', () => {
+  it('keeps the claude catalog default on Sonnet 5.6 while exposing recent Claude models', () => {
     const claudeCatalog = MODEL_CATALOGS.claude;
     const ids = claudeCatalog.models.map((model) => model.id);
 
-    expect(claudeCatalog.defaultModel).toBe('claude-sonnet-5-5');
+    expect(claudeCatalog.defaultModel).toBe('claude-sonnet-5-6');
+    expect(ids).toContain('claude-sonnet-5-6');
     expect(ids).toContain('claude-sonnet-5-5');
     expect(ids).toContain('claude-sonnet-5');
     expect(ids).toContain('claude-fable-5-2');
     expect(ids).toContain('claude-fable-5-1');
     expect(ids).toContain('claude-fable-5');
+    expect(ids).toContain('claude-opus-5-6');
     expect(ids).toContain('claude-opus-5-5');
     expect(ids).toContain('claude-opus-5');
     expect(ids).toContain('claude-opus-4-8');

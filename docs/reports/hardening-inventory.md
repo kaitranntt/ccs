@@ -63,7 +63,7 @@ Scope: `src/**/*.{ts,tsx,js,jsx,mjs,cjs}`
 | hotpath console.error/warn files | 83 |
 | files with createLogger | 72/849 |
 | subdomains with zero createLogger | 13 (api, bin, channels, cliproxy, cliproxy/binary, cliproxy/config, cliproxy/management, cliproxy/model-catalog-data, cliproxy/types, config, dispatcher, shared, types) |
-| files > 400 LOC | 88 |
+| files > 400 LOC | 89 |
 | files > 600 LOC | 33 |
 
 ### Top Hotpath console.error/warn Files

@@ -1075,12 +1075,24 @@ export const MODEL_CATALOGS: Record<string, ProviderCatalog> = {
   claude: {
     provider: 'claude',
     displayName: 'Claude (Anthropic)',
-    defaultModel: 'claude-sonnet-5-5',
+    defaultModel: 'claude-sonnet-5-6',
     models: [
+      {
+        id: 'claude-sonnet-5-6',
+        name: 'Claude Sonnet 5.6',
+        description: 'Latest Sonnet model',
+        extendedContext: true,
+        presetMapping: {
+          default: 'claude-sonnet-5-6',
+          opus: 'claude-opus-5-6',
+          sonnet: 'claude-sonnet-5-6',
+          haiku: 'claude-haiku-5-5',
+        },
+      },
       {
         id: 'claude-sonnet-5-5',
         name: 'Claude Sonnet 5.5',
-        description: 'Latest Sonnet model',
+        description: 'Previous Sonnet model',
         extendedContext: true,
         presetMapping: {
           default: 'claude-sonnet-5-5',
@@ -1092,7 +1104,7 @@ export const MODEL_CATALOGS: Record<string, ProviderCatalog> = {
       {
         id: 'claude-sonnet-5',
         name: 'Claude Sonnet 5',
-        description: 'Previous Sonnet model',
+        description: 'Older Sonnet model',
         extendedContext: true,
         presetMapping: {
           default: 'claude-sonnet-5',
@@ -1109,7 +1121,7 @@ export const MODEL_CATALOGS: Record<string, ProviderCatalog> = {
         presetMapping: {
           default: 'claude-fable-5-2',
           opus: 'claude-fable-5-2',
-          sonnet: 'claude-sonnet-5-5',
+          sonnet: 'claude-sonnet-5-6',
           haiku: 'claude-haiku-5-5',
         },
       },
@@ -1121,7 +1133,7 @@ export const MODEL_CATALOGS: Record<string, ProviderCatalog> = {
         presetMapping: {
           default: 'claude-fable-5-1',
           opus: 'claude-fable-5-1',
-          sonnet: 'claude-sonnet-5-5',
+          sonnet: 'claude-sonnet-5-6',
           haiku: 'claude-haiku-5-5',
         },
       },
@@ -1133,14 +1145,26 @@ export const MODEL_CATALOGS: Record<string, ProviderCatalog> = {
         presetMapping: {
           default: 'claude-fable-5',
           opus: 'claude-fable-5',
-          sonnet: 'claude-sonnet-5-5',
+          sonnet: 'claude-sonnet-5-6',
+          haiku: 'claude-haiku-5-5',
+        },
+      },
+      {
+        id: 'claude-opus-5-6',
+        name: 'Claude Opus 5.6',
+        description: 'Most capable model for long-running agentic coding and knowledge work',
+        extendedContext: true,
+        presetMapping: {
+          default: 'claude-opus-5-6',
+          opus: 'claude-opus-5-6',
+          sonnet: 'claude-sonnet-5-6',
           haiku: 'claude-haiku-5-5',
         },
       },
       {
         id: 'claude-opus-5-5',
         name: 'Claude Opus 5.5',
-        description: 'Most capable model for long-running agentic coding and knowledge work',
+        description: 'Previous Opus model for long-running agentic coding and knowledge work',
         extendedContext: true,
         presetMapping: {
           default: 'claude-opus-5-5',

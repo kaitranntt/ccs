@@ -7,12 +7,28 @@ import type { ProviderCatalog } from '../model-catalog-types';
 export const CLAUDE_MODEL_CATALOG: ProviderCatalog = {
   provider: 'claude',
   displayName: 'Claude (Anthropic)',
-  defaultModel: 'claude-sonnet-5-5',
+  defaultModel: 'claude-sonnet-5-6',
   models: [
+    {
+      id: 'claude-sonnet-5-6',
+      name: 'Claude Sonnet 5.6',
+      description: 'Latest Sonnet model (1M context, 128K output)',
+      contextWindow: 1000000,
+      nativeImageInput: true,
+      // Same request surface as Sonnet 5.5: thinking is always on (a request that
+      // turns it off returns an error), depth is steered by effort (default `medium`).
+      thinking: {
+        type: 'levels',
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        maxLevel: 'max',
+        dynamicAllowed: true,
+      },
+      extendedContext: true,
+    },
     {
       id: 'claude-sonnet-5-5',
       name: 'Claude Sonnet 5.5',
-      description: 'Latest Sonnet model (1M context, 128K output)',
+      description: 'Previous Sonnet model (1M context, 128K output)',
       contextWindow: 1000000,
       nativeImageInput: true,
       // Adaptive thinking; Anthropic rejects `thinking.type: "disabled"` and manual
@@ -29,7 +45,7 @@ export const CLAUDE_MODEL_CATALOG: ProviderCatalog = {
     {
       id: 'claude-sonnet-5',
       name: 'Claude Sonnet 5',
-      description: 'Previous Sonnet model',
+      description: 'Older Sonnet model',
       contextWindow: 1000000,
       nativeImageInput: true,
       // Sonnet 5 uses adaptive thinking; manual budget_tokens is rejected with 400.
@@ -93,9 +109,25 @@ export const CLAUDE_MODEL_CATALOG: ProviderCatalog = {
       extendedContext: true,
     },
     {
+      id: 'claude-opus-5-6',
+      name: 'Claude Opus 5.6',
+      description: 'Most capable model for long-running agentic coding and knowledge work',
+      contextWindow: 1000000,
+      nativeImageInput: true,
+      // Same request surface as Opus 5.5: thinking is always on (`disabled` and manual
+      // budget_tokens are rejected), default effort is `medium`.
+      thinking: {
+        type: 'levels',
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        maxLevel: 'max',
+        dynamicAllowed: true,
+      },
+      extendedContext: true,
+    },
+    {
       id: 'claude-opus-5-5',
       name: 'Claude Opus 5.5',
-      description: 'Most capable model for long-running agentic coding and knowledge work',
+      description: 'Previous Opus model for long-running agentic coding and knowledge work',
       contextWindow: 1000000,
       nativeImageInput: true,
       // Thinking is always on: Anthropic rejects `thinking.type: "disabled"` and

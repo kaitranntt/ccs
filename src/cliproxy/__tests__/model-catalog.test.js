@@ -188,7 +188,23 @@ describe('Model Catalog', () => {
     });
     it('has correct default model', () => {
       const { MODEL_CATALOG } = modelCatalog;
-      assert.strictEqual(MODEL_CATALOG.claude.defaultModel, 'claude-sonnet-5-5');
+      assert.strictEqual(MODEL_CATALOG.claude.defaultModel, 'claude-sonnet-5-6');
+    });
+
+    it('includes Claude Sonnet 5.6 with adaptive levels, 1M context, and no zero budget', () => {
+      const { MODEL_CATALOG } = modelCatalog;
+      const sonnet56 = MODEL_CATALOG.claude.models.find((m) => m.id === 'claude-sonnet-5-6');
+      assert(sonnet56, 'Should include Claude Sonnet 5.6');
+      assert.strictEqual(sonnet56.name, 'Claude Sonnet 5.6');
+      assert.strictEqual(sonnet56.contextWindow, 1000000);
+      assert.strictEqual(sonnet56.thinking.type, 'levels');
+      assert.deepStrictEqual(sonnet56.thinking.levels, ['low', 'medium', 'high', 'xhigh', 'max']);
+      assert.strictEqual(sonnet56.thinking.maxLevel, 'max');
+      assert.strictEqual(sonnet56.thinking.dynamicAllowed, true);
+      // `thinking.type: "disabled"` returns 400 on Sonnet 5.6.
+      assert.strictEqual(sonnet56.thinking.zeroAllowed, undefined);
+      assert.strictEqual(sonnet56.nativeImageInput, true);
+      assert.strictEqual(sonnet56.extendedContext, true);
     });
 
     it('includes Claude Sonnet 5.5 with adaptive levels, 1M context, and no zero budget', () => {
@@ -323,6 +339,21 @@ describe('Model Catalog', () => {
       assert.strictEqual(opus5.nativeImageInput, true);
       assert.strictEqual(opus5.extendedContext, true);
     });
+    it('includes Claude Opus 5.6 with adaptive levels and 1M context', () => {
+      const { MODEL_CATALOG } = modelCatalog;
+      const opus56 = MODEL_CATALOG.claude.models.find((m) => m.id === 'claude-opus-5-6');
+      assert(opus56, 'Should include Claude Opus 5.6');
+      assert.strictEqual(opus56.name, 'Claude Opus 5.6');
+      assert.strictEqual(opus56.contextWindow, 1000000);
+      assert.strictEqual(opus56.thinking.type, 'levels');
+      assert.deepStrictEqual(opus56.thinking.levels, ['low', 'medium', 'high', 'xhigh', 'max']);
+      assert.strictEqual(opus56.thinking.maxLevel, 'max');
+      assert.strictEqual(opus56.thinking.dynamicAllowed, true);
+      assert.strictEqual(opus56.thinking.zeroAllowed, undefined);
+      assert.strictEqual(opus56.nativeImageInput, true);
+      assert.strictEqual(opus56.extendedContext, true);
+    });
+
     it('includes Claude Opus 5.5 with adaptive levels and 1M context', () => {
       const { MODEL_CATALOG } = modelCatalog;
       const opus55 = MODEL_CATALOG.claude.models.find((m) => m.id === 'claude-opus-5-5');

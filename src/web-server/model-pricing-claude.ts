@@ -183,26 +183,43 @@ export const CLAUDE_PRICING_REGISTRY: Record<string, ModelPricing> = {
     cacheCreationPerMillion: 2.5,
     cacheReadPerMillion: 0.2,
   },
-  // Claude Sonnet 5.5 ($2/$10) — same rates as Sonnet 5 (released 2026-09-28).
-  // Standard 0.1x cache-read multiplier, no fast mode. Without these entries the
-  // id falls through to the $3/$15 unknown-model fallback and overstates cost 1.5x.
+  // Claude Sonnet 5.6 and 5.5 ($2/$10): 0.05x cache read ($0.10), no fast mode.
+  // Without these entries the ids fall through to the $3/$15 unknown-model fallback.
+  'claude-sonnet-5-6': {
+    inputPerMillion: 2.0,
+    outputPerMillion: 10.0,
+    cacheCreationPerMillion: 2.5,
+    cacheReadPerMillion: 0.1,
+  },
+  'claude-sonnet-5-6-thinking': {
+    inputPerMillion: 2.0,
+    outputPerMillion: 10.0,
+    cacheCreationPerMillion: 2.5,
+    cacheReadPerMillion: 0.1,
+  },
+  'claude-sonnet-5.6': {
+    inputPerMillion: 2.0,
+    outputPerMillion: 10.0,
+    cacheCreationPerMillion: 2.5,
+    cacheReadPerMillion: 0.1,
+  },
   'claude-sonnet-5-5': {
     inputPerMillion: 2.0,
     outputPerMillion: 10.0,
     cacheCreationPerMillion: 2.5,
-    cacheReadPerMillion: 0.2,
+    cacheReadPerMillion: 0.1,
   },
   'claude-sonnet-5-5-thinking': {
     inputPerMillion: 2.0,
     outputPerMillion: 10.0,
     cacheCreationPerMillion: 2.5,
-    cacheReadPerMillion: 0.2,
+    cacheReadPerMillion: 0.1,
   },
   'claude-sonnet-5.5': {
     inputPerMillion: 2.0,
     outputPerMillion: 10.0,
     cacheCreationPerMillion: 2.5,
-    cacheReadPerMillion: 0.2,
+    cacheReadPerMillion: 0.1,
   },
   // Claude 4 Opus ($15/$75)
   'claude-4-opus-20250514': {
@@ -311,6 +328,27 @@ export const CLAUDE_PRICING_REGISTRY: Record<string, ModelPricing> = {
   // Claude Opus 5.5 ($4/$20) — Claude 5.5 generation Opus (released 2026-09-22).
   // Rates: $4 input, $20 output, $5 cache write, $0.20 cache read (5% of input).
   // Fast mode: 2x ($8/$40, cache write $10, cache read $0.40).
+  // Claude Opus 5.6 (released 2026-12-21) keeps the Opus 5.5 rates and fast tier.
+  'claude-opus-5-6': {
+    inputPerMillion: 4.0,
+    outputPerMillion: 20.0,
+    cacheCreationPerMillion: 5.0,
+    cacheReadPerMillion: 0.2,
+    serviceTiers: {
+      fast: {
+        inputPerMillion: 8.0,
+        outputPerMillion: 40.0,
+        cacheCreationPerMillion: 10.0,
+        cacheReadPerMillion: 0.4,
+      },
+    },
+  },
+  'claude-opus-5.6': {
+    inputPerMillion: 4.0,
+    outputPerMillion: 20.0,
+    cacheCreationPerMillion: 5.0,
+    cacheReadPerMillion: 0.2,
+  },
   'claude-opus-5-5': {
     inputPerMillion: 4.0,
     outputPerMillion: 20.0,
