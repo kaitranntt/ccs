@@ -10,6 +10,45 @@ export const CODEX_MODEL_CATALOG: ProviderCatalog = {
   defaultModel: 'gpt-5.4',
   models: [
     {
+      id: 'gpt-6.3-astra',
+      name: 'GPT-6.3 Astra',
+      description: 'Most capable model for complex coding and professional work.',
+      contextWindow: 272000,
+      thinking: {
+        type: 'levels',
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        maxLevel: 'max',
+        dynamicAllowed: false,
+      },
+      codexServiceTiers: ['fast'],
+    },
+    {
+      id: 'gpt-6.2-astra',
+      name: 'GPT-6.2 Astra',
+      description: 'Most capable model for complex, demanding work.',
+      contextWindow: 272000,
+      thinking: {
+        type: 'levels',
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        maxLevel: 'max',
+        dynamicAllowed: false,
+      },
+      codexServiceTiers: ['fast'],
+    },
+    {
+      id: 'gpt-6.2-sol',
+      name: 'GPT-6.2 Sol',
+      description: 'Workhorse model for coding and everyday work (500K context).',
+      contextWindow: 500000,
+      thinking: {
+        type: 'levels',
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        maxLevel: 'max',
+        dynamicAllowed: false,
+      },
+      codexServiceTiers: ['fast'],
+    },
+    {
       id: 'gpt-6-astra',
       name: 'GPT-6 Astra',
       description: 'Most capable model for complex, demanding work.',

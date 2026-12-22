@@ -4,6 +4,7 @@ import { MODEL_CATALOGS } from '@/lib/model-catalogs';
 describe('codex model catalog defaults', () => {
   it('mirrors the current Codex runtime catalog and free-safe defaults', () => {
     const codexCatalog = MODEL_CATALOGS.codex;
+    const codex63Astra = codexCatalog.models.find((model) => model.id === 'gpt-6.3-astra');
     const codex6Astra = codexCatalog.models.find((model) => model.id === 'gpt-6-astra');
     const codex61Sol = codexCatalog.models.find((model) => model.id === 'gpt-6.1-sol');
     const codex6Sol = codexCatalog.models.find((model) => model.id === 'gpt-6-sol');
@@ -18,6 +19,14 @@ describe('codex model catalog defaults', () => {
     const codexMini = codexCatalog.models.find((model) => model.id === 'gpt-5.4-mini');
 
     expect(codexCatalog.defaultModel).toBe('gpt-5.4');
+    expect(codex63Astra?.presetMapping).toEqual({
+      default: 'gpt-6.3-astra',
+      opus: 'gpt-6.3-astra',
+      sonnet: 'gpt-6.3-astra',
+      haiku: 'gpt-5.4-mini',
+    });
+    expect(codex63Astra?.codexEfforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(codex63Astra?.codexServiceTiers).toEqual(['fast']);
     expect(codex6Astra?.presetMapping).toEqual({
       default: 'gpt-6-astra',
       opus: 'gpt-6-astra',

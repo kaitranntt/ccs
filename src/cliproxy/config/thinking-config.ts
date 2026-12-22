@@ -14,6 +14,7 @@ import { warn } from '../../utils/ui';
 import { getThinkingConfig } from '../../config/config-loader-facade';
 import {
   applyExtendedContextSuffix,
+  EXTENDED_CONTEXT_MODEL_ENV_KEYS,
   hasExtendedContextSuffix,
   stripExtendedContextSuffix,
 } from '../../shared/extended-context-utils';
@@ -86,6 +87,26 @@ export function detectTierFromModel(modelName: string): ModelTier {
  */
 export function applyThinkingSuffix(model: string, thinkingValue: string | number): string {
   return applyThinkingSuffixForProvider(model, thinkingValue);
+}
+
+/** Remove a trailing `(level|budget)` thinking suffix, keeping any `[1m]` after it. */
+export function stripThinkingSuffix(model: string): string {
+  if (!model) return model;
+  const hadExtendedContext = hasExtendedContextSuffix(model);
+  const base = stripExtendedContextSuffix(model).replace(/\([^)]*\)$/, '');
+  return hadExtendedContext ? applyExtendedContextSuffix(base) : base;
+}
+
+/** Strip thinking suffixes from every model env var, e.g. when Claude Code owns effort. */
+export function stripThinkingSuffixesFromModelEnv(envVars: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const result = { ...envVars };
+  for (const key of EXTENDED_CONTEXT_MODEL_ENV_KEYS) {
+    const value = result[key];
+    if (typeof value === 'string' && value) {
+      result[key] = stripThinkingSuffix(value);
+    }
+  }
+  return result;
 }
 
 /**
