@@ -8,7 +8,13 @@
  */
 
 import type { ResolvedProxyConfig } from '../types';
-import { CLIPROXY_DEFAULT_PORT, validatePort } from '../config/port-manager';
+import {
+  CLIPROXY_DEFAULT_PORT,
+  getRemoteDefaultPort,
+  normalizeProtocol,
+  validatePort,
+  validateRemotePort,
+} from '../config/port-manager';
 
 /** CLI flags for proxy configuration */
 export const PROXY_CLI_FLAGS = [
@@ -276,18 +282,25 @@ export function resolveProxyConfig(
   // Merge host: CLI > ENV > config.yaml
   resolved.host = cliFlags.host ?? envConfig.host ?? yamlConfig.remote?.host;
 
-  // Merge port: CLI > ENV > config.yaml (remote or local) > default
+  // Merge protocol: CLI > ENV > config.yaml > default
+  resolved.protocol = normalizeProtocol(
+    cliFlags.protocol ?? envConfig.protocol ?? yamlConfig.remote?.protocol
+  );
+
+  // Merge port: CLI > ENV > config.yaml (remote or local) > protocol-aware default
   // Validate YAML-sourced ports before use (CLI/ENV already validated during parse)
   const yamlPort = resolved.mode === 'remote' ? yamlConfig.remote?.port : yamlConfig.local?.port;
-  resolved.port =
-    cliFlags.port ??
-    envConfig.port ??
-    (yamlPort !== undefined ? validatePort(yamlPort) : undefined) ??
-    DEFAULT_PROXY_CONFIG.port;
-
-  // Merge protocol: CLI > ENV > config.yaml > default
-  resolved.protocol =
-    cliFlags.protocol ?? envConfig.protocol ?? yamlConfig.remote?.protocol ?? 'http';
+  const validatedYamlPort =
+    resolved.mode === 'remote'
+      ? validateRemotePort(yamlPort)
+      : yamlPort !== undefined
+        ? validatePort(yamlPort)
+        : undefined;
+  const defaultPort =
+    resolved.mode === 'remote'
+      ? getRemoteDefaultPort(resolved.protocol)
+      : DEFAULT_PROXY_CONFIG.port;
+  resolved.port = cliFlags.port ?? envConfig.port ?? validatedYamlPort ?? defaultPort;
 
   // Merge auth token: CLI > ENV > config.yaml
   resolved.authToken = cliFlags.authToken ?? envConfig.authToken ?? yamlConfig.remote?.auth_token;

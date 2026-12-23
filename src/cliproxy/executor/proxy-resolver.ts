@@ -67,17 +67,19 @@ export function resolveExecutorProxyConfig(
   // Resolve proxy config from CLI flags > ENV > config.yaml > defaults
   const cliproxyServerConfig = unifiedConfig.cliproxy_server;
   const { config: proxyConfig, remainingArgs: argsWithoutProxy } = resolveProxyConfig(args, {
-    remote: cliproxyServerConfig?.remote
-      ? {
-          enabled: cliproxyServerConfig.remote.enabled,
-          host: cliproxyServerConfig.remote.host,
-          port: cliproxyServerConfig.remote.port,
-          protocol: cliproxyServerConfig.remote.protocol,
-          auth_token: cliproxyServerConfig.remote.auth_token,
-          management_key: cliproxyServerConfig.remote.management_key,
-          timeout: cliproxyServerConfig.remote.timeout,
-        }
-      : undefined,
+    remote:
+      cliproxyServerConfig?.remote || cliproxyServerConfig?.fallback?.enabled !== undefined
+        ? {
+            enabled: cliproxyServerConfig?.remote?.enabled,
+            host: cliproxyServerConfig?.remote?.host,
+            port: cliproxyServerConfig?.remote?.port,
+            protocol: cliproxyServerConfig?.remote?.protocol,
+            auth_token: cliproxyServerConfig?.remote?.auth_token,
+            management_key: cliproxyServerConfig?.remote?.management_key,
+            timeout: cliproxyServerConfig?.remote?.timeout,
+            fallback_enabled: cliproxyServerConfig?.fallback?.enabled,
+          }
+        : undefined,
     local: cliproxyServerConfig?.local
       ? {
           port: cliproxyServerConfig.local.port,
@@ -86,13 +88,19 @@ export function resolveExecutorProxyConfig(
       : undefined,
   });
 
-  // Port resolution and validation (mutates cfg in-place)
+  // Port resolution and validation for the local fallback proxy (mutates cfg in-place).
+  // Never overwrite the local port with a remote proxy port (e.g., 443 for HTTPS).
+  const effectiveLocalPort =
+    proxyConfig.mode === 'remote'
+      ? validatePort(cliproxyServerConfig?.local?.port)
+      : proxyConfig.port;
+
   if (cfg.port && cfg.port !== CLIPROXY_DEFAULT_PORT) {
-    if (proxyConfig.port !== CLIPROXY_DEFAULT_PORT) {
-      cfg.port = proxyConfig.port;
+    if (effectiveLocalPort !== CLIPROXY_DEFAULT_PORT) {
+      cfg.port = effectiveLocalPort;
     }
-  } else if (proxyConfig.port !== CLIPROXY_DEFAULT_PORT) {
-    cfg.port = proxyConfig.port;
+  } else if (effectiveLocalPort !== CLIPROXY_DEFAULT_PORT) {
+    cfg.port = effectiveLocalPort;
   }
   cfg.port = validatePort(cfg.port);
 
