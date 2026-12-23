@@ -336,11 +336,14 @@ export function applyThinkingConfig(
         continue;
       }
 
-      // Priority chain: CLI --thinking > per-tier config > global config > defaults
+      // Priority chain: CLI --thinking > config manual override > per-tier config > global config > defaults
       let tierThinkingValue: string | number;
       if (thinkingOverride !== undefined) {
         // CLI override takes priority
         tierThinkingValue = thinkingOverride;
+      } else if (thinkingConfig.mode === 'manual' && thinkingConfig.override !== undefined) {
+        // Config manual mode override applies to all tiers
+        tierThinkingValue = thinkingConfig.override;
       } else {
         const perTierValue = compositeTierThinking?.[tier];
         if (perTierValue !== undefined) {
