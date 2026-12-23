@@ -5,6 +5,9 @@
  */
 
 import { describe, it, expect } from 'bun:test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import {
   applyThinkingConfig,
   applyThinkingSuffix,
@@ -583,5 +586,80 @@ describe('applyThinkingConfig - composite variant integration', () => {
     const result = applyThinkingConfig(envVars, 'codex' as CLIProxyProvider, 'high');
 
     expect(result.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe('gpt-5.3-codex-high');
+  });
+
+  it('should apply manual thinking config override to all supported tier models', () => {
+    const originalCcsHome = process.env.CCS_HOME;
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-manual-thinking-'));
+
+    try {
+      const ccsDir = path.join(tempHome, '.ccs');
+      fs.mkdirSync(ccsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(ccsDir, 'config.yaml'),
+        [
+          'version: 12',
+          'thinking:',
+          '  mode: manual',
+          '  override: low',
+          '  tier_defaults:',
+          '    opus: high',
+          '    sonnet: medium',
+          '    haiku: low',
+          '  show_warnings: false',
+        ].join('\n')
+      );
+      process.env.CCS_HOME = tempHome;
+
+      const agyResult = applyThinkingConfig(
+        {
+          ANTHROPIC_MODEL: 'claude-opus-4-6-thinking',
+          ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-4-6-thinking',
+          ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-4-5-thinking',
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5-20251001',
+        },
+        'agy' as CLIProxyProvider
+      );
+
+      expect(agyResult.ANTHROPIC_MODEL).toBe('claude-opus-4-6-thinking(1024)');
+      expect(agyResult.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe('claude-opus-4-6-thinking(1024)');
+      expect(agyResult.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe('claude-sonnet-4-5-thinking(1024)');
+      expect(agyResult.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('claude-haiku-4-5-20251001');
+
+      const codexResult = applyThinkingConfig(
+        {
+          ANTHROPIC_MODEL: 'gpt-5.3-codex',
+          ANTHROPIC_DEFAULT_OPUS_MODEL: 'gpt-5.3-codex',
+          ANTHROPIC_DEFAULT_SONNET_MODEL: 'gpt-5.3-codex',
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: 'gpt-5-mini',
+        },
+        'codex' as CLIProxyProvider
+      );
+
+      expect(codexResult.ANTHROPIC_MODEL).toBe('gpt-5.3-codex-low');
+      expect(codexResult.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe('gpt-5.3-codex-low');
+      expect(codexResult.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe('gpt-5.3-codex-low');
+      expect(codexResult.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe('gpt-5-mini-low');
+
+      // CLI --thinking flag still takes priority over manual config override
+      const cliOverrideResult = applyThinkingConfig(
+        {
+          ANTHROPIC_MODEL: 'gpt-5.3-codex',
+          ANTHROPIC_DEFAULT_OPUS_MODEL: 'gpt-5.3-codex',
+        },
+        'codex' as CLIProxyProvider,
+        'xhigh'
+      );
+
+      expect(cliOverrideResult.ANTHROPIC_MODEL).toBe('gpt-5.3-codex-xhigh');
+      expect(cliOverrideResult.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe('gpt-5.3-codex-xhigh');
+    } finally {
+      if (originalCcsHome !== undefined) {
+        process.env.CCS_HOME = originalCcsHome;
+      } else {
+        delete process.env.CCS_HOME;
+      }
+      fs.rmSync(tempHome, { recursive: true, force: true });
+    }
   });
 });
