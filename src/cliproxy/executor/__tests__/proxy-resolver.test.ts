@@ -230,4 +230,74 @@ describe('resolveExecutorProxy — proxyConfig propagated in result', () => {
     expect(result.cfg).toBe(ctx.cfg);
     expect(result.cfg.port).toBe(8317);
   });
+
+  it('defaults omitted remote HTTPS port to 443 and keeps local fallback port intact', async () => {
+    mockCheckRemoteProxy.mockResolvedValue({ reachable: false, error: 'Connection refused' });
+    const ctx = makeContext({
+      unifiedConfig: {
+        cliproxy_server: {
+          remote: {
+            enabled: true,
+            host: 'proxy.example.com',
+            protocol: 'https',
+          },
+          local: {
+            port: 8320,
+            auto_start: true,
+          },
+        },
+      } as unknown as UnifiedConfig,
+    });
+
+    const result = await resolveProxyForTest([], ctx);
+
+    expect(result.proxyConfig.mode).toBe('remote');
+    expect(result.proxyConfig.protocol).toBe('https');
+    expect(result.proxyConfig.port).toBe(443);
+    expect(mockCheckRemoteProxy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'proxy.example.com',
+        port: 443,
+        protocol: 'https',
+      })
+    );
+    expect(result.useRemoteProxy).toBe(false);
+    expect(result.cfg.port).toBe(8320);
+  });
+
+  it('defaults omitted CLI --proxy-protocol https port to 443 without overwriting local cfg.port', async () => {
+    mockCheckRemoteProxy.mockResolvedValue({ reachable: true, latencyMs: 10 });
+    const ctx = makeContext();
+
+    const result = await resolveProxyForTest(
+      ['--proxy-host', 'proxy.example.com', '--proxy-protocol', 'https'],
+      ctx
+    );
+
+    expect(result.proxyConfig.port).toBe(443);
+    expect(result.cfg.port).toBe(8317);
+  });
+
+  it('respects cliproxy_server.fallback.enabled=false from unified config', async () => {
+    mockCheckRemoteProxy.mockResolvedValue({ reachable: false, error: 'Timeout' });
+    const ctx = makeContext({
+      unifiedConfig: {
+        cliproxy_server: {
+          remote: {
+            enabled: true,
+            host: 'proxy.example.com',
+            protocol: 'https',
+          },
+          fallback: {
+            enabled: false,
+            auto_start: false,
+          },
+        },
+      } as unknown as UnifiedConfig,
+    });
+
+    await expect(resolveProxyForTest([], ctx)).rejects.toThrow(
+      'Remote proxy unreachable and fallback disabled'
+    );
+  });
 });
