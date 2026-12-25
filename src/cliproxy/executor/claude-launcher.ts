@@ -6,6 +6,7 @@
  * monitor, and wiring up cleanup handlers.
  */
 
+import { prepareProgramResume } from '../../utils/program-resume';
 import { spawn, ChildProcess } from 'child_process';
 import * as os from 'os';
 import { escapeShellArg, getWindowsEscapedCommandShell } from '../../utils/shell-executor';
@@ -192,6 +193,7 @@ export async function launchClaude(context: ClaudeLaunchContext): Promise<ChildP
     : launchArgs;
 
   // Spawn: Windows .cmd/.bat/.ps1 need shell escaping; all others spawn directly
+  const attachResume = prepareProgramResume(sessionArgs, tracedEnv);
   let claude: ChildProcess;
   try {
     if (needsShell) {
@@ -219,6 +221,7 @@ export async function launchClaude(context: ClaudeLaunchContext): Promise<ChildP
     throw spawnError;
   }
 
+  attachResume?.(claude);
   // Registered before setupCleanupHandlers' exit handler (which exits the
   // process), so held-back notices print once the TUI has released the terminal.
   if (noticesFile) {

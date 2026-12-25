@@ -8,6 +8,7 @@ import { spawn, spawnSync, ChildProcess, type SpawnOptions } from 'child_process
 import * as path from 'path';
 import { ErrorManager } from './error-manager';
 import { getWebSearchHookEnv } from './websearch-manager';
+import { prepareProgramResume } from './program-resume';
 import { wireChildProcessSignals } from './signal-forwarder';
 import {
   isClaudeSubcommandInvocation,
@@ -293,7 +294,7 @@ export function execClaude(
 
   const effectiveArgs = isClaudeSubcommandInvocation(args)
     ? stripClaudeSubcommandSessionArgs(args)
-    : args;
+    : [...args];
 
   // Strip Claude Code nested session guard env var to allow CCS delegation
   // (Claude Code v2.1.39+ sets CLAUDECODE to detect nested sessions)
@@ -319,6 +320,7 @@ export function execClaude(
   // rather than the tmux server's original shell environment.
   syncTmuxNestedSessionEnv(env, profileType);
 
+  const attachResume = prepareProgramResume(effectiveArgs, env);
   let child: ChildProcess;
   if (isPowerShellScript) {
     child = spawn(
@@ -348,6 +350,7 @@ export function execClaude(
     });
   }
 
+  attachResume?.(child);
   let cleanedUp = false;
   const runExitCleanup = (): void => {
     if (cleanedUp) {

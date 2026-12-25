@@ -28,6 +28,10 @@ function hasConfiguredProxyEnv(env: NodeJS.ProcessEnv = process.env): boolean {
 // ========== Main Execution ==========
 
 async function main(): Promise<void> {
+  // Keep the per-terminal capability out of child environments, including
+  // helper processes during profile resolution and headless delegation.
+  const terminalToken = process.env.OSC7577_TOKEN;
+  delete process.env.OSC7577_TOKEN;
   const cliLogger = createLogger('cli');
 
   // Phase A: bootstrap + early arg pre-parse
@@ -122,6 +126,19 @@ async function main(): Promise<void> {
 
     // Phase E: dispatch to per-profile-type flow (all 6 branches now live in flows/)
     const { dispatchProfile } = await import('./dispatcher/target-executor');
+    if (
+      terminalToken &&
+      process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      process.stderr.isTTY &&
+      resolvedTarget === 'claude'
+    ) {
+      const { getBundledClaudeModDir } = await import('./cliproxy/executor/claude-mods');
+      const { configureProgramResume } = await import('./utils/program-resume');
+      const plugin = getBundledClaudeModDir('ccs-resume');
+      if (plugin)
+        configureProgramResume(terminalToken, plugin, profileInfo.name, nativeClaudeRemainingArgs);
+    }
     await dispatchProfile(dispatchCtx);
   } catch (error) {
     const err = error as ProfileError;

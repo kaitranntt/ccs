@@ -85,6 +85,10 @@ const VALUE_TAKING_FLAGS = new Set<string>([
   '--tools',
 ]);
 
+export function claudeOptionTakesValue(name: string): boolean {
+  return VALUE_TAKING_FLAGS.has(name);
+}
+
 const SUBCOMMAND_SESSION_ONLY_FLAGS = new Set<string>([
   '--allow-dangerously-skip-permissions',
   '--dangerously-skip-permissions',
@@ -147,7 +151,7 @@ export function getClaudeSubcommandName(args: readonly string[]): string | null 
     if (arg === '--print' || arg === '-p') return null;
 
     if (arg.startsWith('-')) {
-      if (VALUE_TAKING_FLAGS.has(arg)) {
+      if (claudeOptionTakesValue(arg)) {
         // Skip the next token as the flag's value (when present and not another flag).
         const next = args[i + 1];
         if (next !== undefined && !next.startsWith('-')) {
