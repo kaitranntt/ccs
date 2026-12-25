@@ -243,6 +243,24 @@ raw auth payloads, or personal account identifiers.
 Textual CCS log codes and numeric child-process exit statuses are different
 contracts. See [Logging Contract](../logging-contract.md).
 
+### Terminal restore
+
+For interactive Claude launches through the native, settings and CLIProxy
+launchers, CCS recognizes OSC 7577 on terminals such as Rex and kept Herdr
+Core terminals. The bundled `ccs-resume` plugin sends the active SessionStart
+UUID to the parent over a per-launch pipe. CCS removes the terminal token
+before spawning helpers and signs a command using the resolved profile,
+launch directory and `--resume <id>`. The plugin must be allowed to run.
+If the hook never fires, CCS cannot register the session.
+
+CCS preserves explicit model, effort, agent, fallback model, permission mode,
+verbosity, Chrome and slash-command switches. The explicit
+`--dangerously-skip-permissions` and `--allow-dangerously-skip-permissions`
+flags survive a restart. Launch without those flags for normal permission
+checks. Prompts, credentials, arbitrary settings and earlier session selectors
+are excluded. A normal exit clears the record. Hangup and termination leave
+it available for recovery.
+
 ## Invariants
 
 - Canonical provider identity is registry-driven.

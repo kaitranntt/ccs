@@ -1,0 +1,5 @@
+{
+  "name": "ccs-resume",
+  "description": "Tell the launching CCS process when the active Claude conversation changes.",
+  "version": "0.1.0"
+}

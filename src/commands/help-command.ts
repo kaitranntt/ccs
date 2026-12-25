@@ -62,6 +62,9 @@ async function showProfilesHelp(writeLine: HelpWriter): Promise<void> {
     writeLine
   );
   writeCommandTable('Examples', ROOT_PROFILE_EXAMPLES, writeLine);
+  writeLine('  OSC 7577 terminals can resume Claude sessions with their profile and explicit');
+  writeLine('  permission flags, including --dangerously-skip-permissions.');
+  writeLine('');
   writeLine(`  ${dim('Deep help: ccs auth --help | ccs api --help | ccs cliproxy --help')}`);
   writeLine('');
 }
