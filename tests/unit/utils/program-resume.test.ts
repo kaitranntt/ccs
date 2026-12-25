@@ -15,6 +15,25 @@ describe('OSC 7577', () => {
       '\x1b]7577;pid=74877:time=1795543200:clear=1:mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93\x1b\\'
     );
   });
+  it('preserves complete tool lists or declines the whole command', () => {
+    const flags = [
+      '--dangerously-skip-permissions',
+      '--disallowedTools',
+      'Bash',
+      'Write',
+      '--allowed-tools=Read,Edit',
+      '--tools',
+      '',
+      '--disallowed-tools',
+      'NotebookEdit WebFetch',
+    ];
+    expect(resumeOptions([...flags, '--', 'prompt'])).toEqual(flags);
+    for (const rule of ['Bash(git *)', 'Read(./private)', '']) {
+      expect(
+        resumeOptions(['--dangerously-skip-permissions', '--disallowedTools', 'Edit', rule])
+      ).toBeNull();
+    }
+  });
   it('does not replay prompts, auth, config, prior selectors or text passed as a value', () => {
     expect(
       resumeOptions([
@@ -53,7 +72,7 @@ if (args.includes('--version')) {
   process.exit(0);
 }
 const pipe = process.env.CCS_RESUME_PIPE;
-if (process.env.TEST_MODE === 'disabled') {
+if (['disabled', 'restricted', 'settings'].includes(process.env.TEST_MODE)) {
   assert.equal(pipe, undefined);
   assert(!args.includes('--plugin-dir'));
   process.exit(0);
@@ -78,7 +97,7 @@ if (process.env.TEST_MODE === 'hangup') {
 `;
 
 describe.skipIf(process.platform === 'win32')('CCS in a kept terminal', () => {
-  for (const mode of ['exit', 'cancel', 'hangup', 'disabled', 'no-id']) {
+  for (const mode of ['exit', 'cancel', 'hangup', 'disabled', 'restricted', 'settings', 'no-id']) {
     it(`handles ${mode} while preserving the explicit account flags`, async () => {
       const home = realpathSync(mkdtempSync(join(tmpdir(), 'ccs tty ')));
       try {
@@ -102,9 +121,29 @@ cliproxy:
         const claude = join(home, 'claude');
         writeFileSync(claude, fakeClaude, { mode: 0o700 });
         let output = '';
-        const flags = ['--dangerously-skip-permissions', '--model', 'sonnet', '--effort', 'high'];
-        const cli = resolve(import.meta.dir, '../../../dist/ccs.js');
-        const proc = Bun.spawn(['node', cli, 'work', ...flags, 'private prompt'], {
+        const flags = [
+          '--target',
+          'claude',
+          '--dangerously-skip-permissions',
+          '--model',
+          'sonnet',
+          '--effort',
+          'high',
+        ];
+        if (mode === 'restricted') flags.push('--disallowedTools', 'Bash(git *)');
+        if (mode === 'settings') flags.push('--settings={}');
+        if (mode === 'exit')
+          flags.push(
+            '--disallowedTools',
+            'Bash',
+            'Write',
+            '--allowed-tools=Read,Edit',
+            '--tools',
+            ''
+          );
+        const cli = resolve(import.meta.dir, '../../../src/ccs.ts');
+        const prompt = mode === 'exit' ? ['--', '--help'] : ['private prompt'];
+        const proc = Bun.spawn([process.execPath, cli, 'work', ...flags, ...prompt], {
           cwd: home,
           env: {
             PATH: process.env.PATH,
@@ -129,7 +168,7 @@ cliproxy:
         expect(code, output).toBe(mode === 'cancel' ? 130 : 0);
         expect(output).not.toContain(token);
         const frames = [...output.matchAll(/\x1b\]7577;([^\x1b]+)\x1b\\/g)].map((m) => m[1]);
-        if (mode === 'disabled') {
+        if (['disabled', 'restricted', 'settings'].includes(mode)) {
           expect(frames).toEqual([]);
           return;
         }

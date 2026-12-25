@@ -1,6 +1,6 @@
 // Only CCS owns the terminal capability. Claude's hook supplies an ID, never a command.
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdtempSync, rmdirSync, writeSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmdirSync, rmSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { maskSecretTokens } from '../services/logging/log-redaction';
 import type { ChildProcess } from 'node:child_process';
@@ -17,9 +17,37 @@ const switches = new Set([
 ]);
 const values = new Set(['--model', '--effort', '--permission-mode', '--agent', '--fallback-model']);
 
+const toolOptions = new Set([
+  '--tools',
+  '--allowedTools',
+  '--allowed-tools',
+  '--disallowedTools',
+  '--disallowed-tools',
+]);
+
+// These flags take multiple argv elements. Preserve the entire list, including
+// an explicit empty --tools, or decline to register the session. Rules that
+// contain commands or paths must not be copied into terminal persistence.
+function simpleToolList(name: string, items: string[]): boolean {
+  if (name === '--tools' && items.length === 1 && items[0] === '') return true;
+  return (
+    items.length > 0 &&
+    items.every(
+      (item) =>
+        maskSecretTokens(item) === item &&
+        item
+          .split(/[, ]+/)
+          .every(
+            (tool) =>
+              /^[A-Z][a-zA-Z0-9_]*$/.test(tool) || (name === '--tools' && tool === 'default')
+          )
+    )
+  );
+}
+
 // Rebuild argv from approved persistent options. A prompt, bearer token, file,
 // --settings blob, --continue or old --resume selector must never be replayed.
-export function resumeOptions(args: readonly string[]): string[] {
+export function resumeOptions(args: readonly string[]): string[] | null {
   const saved: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -29,6 +57,14 @@ export function resumeOptions(args: readonly string[]): string[] {
       continue;
     }
     const [name, inline] = arg.split(/=(.*)/s);
+    if (toolOptions.has(name)) {
+      const start = i;
+      const items = inline === undefined ? [] : [inline];
+      while (i + 1 < args.length && !args[i + 1].startsWith('-')) items.push(args[++i]);
+      if (!simpleToolList(name, items)) return null;
+      saved.push(...args.slice(start, i + 1));
+      continue;
+    }
     if (!values.has(name)) {
       if (inline === undefined && claudeOptionTakesValue(name)) i++;
       continue;
@@ -78,14 +114,22 @@ export function configureProgramResume(
     !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(profile)
   )
     return;
+  const boundary = args.indexOf('--');
+  const options = boundary < 0 ? args : args.slice(0, boundary);
   if (
-    isClaudeSubcommandInvocation(args) ||
-    args.some((arg) =>
+    isClaudeSubcommandInvocation(options) ||
+    options.some((arg) =>
       [
         '-p',
         '--print',
         '--prompt',
         '--bare',
+        // Never restore a session with fewer restrictions than the original.
+        // These values can contain private commands, paths or JSON settings.
+        '--settings',
+        '--setting-sources',
+        '--mcp-config',
+        '--strict-mcp-config',
         '--no-session-persistence',
         '--help',
         '--version',
@@ -96,13 +140,17 @@ export function configureProgramResume(
     )
   )
     return;
+  const saved = resumeOptions(options);
+  if (!saved) return;
   pending = {
     token,
     plugin,
     prefix: [
       'ccs',
       ...(profile === 'default' ? [] : [profile]),
-      ...resumeOptions(args),
+      '--target',
+      'claude',
+      ...saved,
       '--resume',
     ],
   };
@@ -149,9 +197,11 @@ export function prepareProgramResume(args: string[], env: NodeJS.ProcessEnv) {
     socket.on('end', () => report(id));
   });
   const close = () => {
-    server.close(); // Node unlinks a listening Unix socket on close.
+    server.close();
     if (directory) {
       try {
+        // Bun may leave the socket on disk after close. Node usually unlinks it.
+        rmSync(pipe, { force: true });
         rmdirSync(directory);
       } catch {
         /* best effort */
