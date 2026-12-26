@@ -17,6 +17,7 @@
  *   });
  */
 
+import { StringDecoder } from 'string_decoder';
 import { createLogger } from '../services/logging';
 
 interface SSEParserOptions {
@@ -38,6 +39,7 @@ export class SSEParser {
   private maxBufferSize: number;
   private throwOnMalformedJson: boolean;
   private pendingCR: boolean;
+  private decoder: StringDecoder;
   private readonly logger = createLogger('glmt:sse-parser');
 
   constructor(options: SSEParserOptions = {}) {
@@ -46,6 +48,7 @@ export class SSEParser {
     this.maxBufferSize = options.maxBufferSize || 1024 * 1024; // 1MB default
     this.throwOnMalformedJson = options.throwOnMalformedJson === true;
     this.pendingCR = false;
+    this.decoder = new StringDecoder('utf8');
   }
 
   /**
@@ -54,7 +57,9 @@ export class SSEParser {
    * @returns Array of parsed events
    */
   parse(chunk: Buffer | string): SSEEvent[] {
-    let normalizedChunk = chunk.toString();
+    // A network chunk can end inside a multi-byte character. The decoder keeps the
+    // incomplete bytes until the next chunk instead of turning them into U+FFFD.
+    let normalizedChunk = typeof chunk === 'string' ? chunk : this.decoder.write(chunk);
 
     if (this.pendingCR) {
       if (normalizedChunk.startsWith('\n')) {
@@ -142,5 +147,6 @@ export class SSEParser {
     this.buffer = '';
     this.eventCount = 0;
     this.pendingCR = false;
+    this.decoder = new StringDecoder('utf8');
   }
 }
