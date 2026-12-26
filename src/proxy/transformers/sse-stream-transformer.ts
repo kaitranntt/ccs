@@ -78,6 +78,32 @@ function hasTranslatableChoices(value: unknown): value is OpenAIResponse {
   return typeof message === 'object' && message !== null;
 }
 
+/**
+ * Read the error a provider sends inside an already started 200 stream, for example
+ * `data: {"error":{"message":"Provider overloaded","code":502}}`.
+ */
+function getStreamError(data: unknown): AnthropicErrorPayload | null {
+  if (typeof data !== 'object' || data === null) {
+    return null;
+  }
+
+  const { error } = data as { error?: unknown };
+  if (!error) {
+    return null;
+  }
+
+  const details = (typeof error === 'object' ? error : { message: error }) as {
+    type?: unknown;
+    message?: unknown;
+  };
+  return createAnthropicErrorPayload(
+    typeof details.type === 'string' && details.type.trim().length > 0 ? details.type : 'api_error',
+    typeof details.message === 'string' && details.message.trim().length > 0
+      ? details.message
+      : 'Upstream stream reported an error'
+  );
+}
+
 function isSyntheticTransformationFallback(value: unknown): boolean {
   return (
     typeof value === 'object' &&
@@ -202,6 +228,14 @@ function createAnthropicStreamingResponse(response: Response): Response {
 
           const events = parser.parse(Buffer.from(value));
           for (const event of events) {
+            const streamError = getStreamError(event.data);
+            if (streamError) {
+              // Finalizing here would present the partial answer as a complete one.
+              controller.enqueue(encoder.encode(formatSseEvent('error', streamError)));
+              await reader.cancel().catch(() => undefined);
+              return;
+            }
+
             const anthropicEvents = transformer.transformDelta(event as SSEEvent, accumulator);
             for (const anthropicEvent of anthropicEvents) {
               controller.enqueue(

@@ -202,4 +202,48 @@ describe('proxy SSE stream transformer', () => {
     await reader.cancel('client disconnected');
     expect(upstreamCancelled).toBe(true);
   });
+
+  describe('errors inside the upstream stream', () => {
+    async function transformSse(...payloads: string[]): Promise<string> {
+      const sse = payloads.map((payload) => `data: ${payload}\n\n`).join('');
+      const transformed = await createAnthropicProxyResponse(
+        new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+      );
+      return transformed.text();
+    }
+
+    it('reports an error after partial output instead of completing the message', async () => {
+      const body = await transformSse(
+        '{"id":"c1","model":"m","choices":[{"index":0,"delta":{"content":"Half an"},"finish_reason":null}]}',
+        '{"id":"c1","error":{"code":502,"message":"Provider disconnected"},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}',
+        '[DONE]'
+      );
+
+      expect(body).toContain('Half an');
+      expect(body).toContain(
+        'event: error\ndata: {"type":"error","error":{"type":"api_error","message":"Provider disconnected"}}'
+      );
+      expect(body).not.toContain('message_stop');
+    });
+
+    it('reports an error sent before any output', async () => {
+      const body = await transformSse(
+        '{"error":{"type":"overloaded_error","message":"Try again later"}}'
+      );
+
+      expect(body).toBe(
+        'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Try again later"}}\n\n'
+      );
+    });
+
+    it('ignores a null error field', async () => {
+      const body = await transformSse(
+        '{"id":"c1","model":"m","error":null,"choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":"stop"}]}',
+        '[DONE]'
+      );
+
+      expect(body).toContain('event: message_stop');
+      expect(body).not.toContain('event: error');
+    });
+  });
 });
