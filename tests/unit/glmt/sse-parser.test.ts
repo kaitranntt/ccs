@@ -47,7 +47,6 @@ describe('SSEParser', () => {
     ).toBe('Legacy');
   });
 
-
   it('does not split events when CRLF is split across chunks', () => {
     const parser = new SSEParser({ throwOnMalformedJson: true });
 
@@ -59,5 +58,27 @@ describe('SSEParser', () => {
       (events[0]?.data as { choices?: Array<{ delta?: { content?: string } }> })?.choices?.[0]
         ?.delta?.content
     ).toBe('Hello');
+  });
+
+  it('keeps multi-byte characters intact when a chunk ends inside one', () => {
+    const text = 'مرحبا 你好 👋 é';
+    const bytes = Buffer.from(`data: ${JSON.stringify({ text })}\n\n`);
+
+    for (let split = 1; split < bytes.length; split++) {
+      const parser = new SSEParser();
+      const events = [
+        ...parser.parse(bytes.subarray(0, split)),
+        ...parser.parse(bytes.subarray(split)),
+      ];
+      expect(events.map((event) => event.data)).toEqual([{ text }]);
+    }
+  });
+
+  it('does not carry incomplete bytes over a reset', () => {
+    const parser = new SSEParser();
+    parser.parse(Buffer.from([0xe4, 0xbd]));
+    parser.reset();
+    const events = parser.parse(Buffer.from('data: {"ok":true}\n\n'));
+    expect(events.map((event) => event.data)).toEqual([{ ok: true }]);
   });
 });
