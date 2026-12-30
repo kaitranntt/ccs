@@ -39,7 +39,10 @@ if [ -z "$STABLE_TAG" ]; then
 fi
 
 STABLE=${STABLE_TAG#v}
+PACKAGE_NAME=$(jq -r '.name' package.json)
 CURRENT_VERSION=$(jq -r '.version' package.json)
+HEAD_COMMIT=$(git rev-parse HEAD)
+ORIGIN_DEV_COMMIT=$(git rev-parse origin/dev)
 HEAD_SUBJECT=$(git log -1 --pretty=%s 2>/dev/null || echo "")
 DEV_VERSION_REGEX="^${STABLE//./\\.}-dev\\.[0-9]+$"
 CURRENT_RELEASE_SUBJECT="chore(release): ${CURRENT_VERSION}"
@@ -48,6 +51,13 @@ PREVIOUS_DEV_TAG=""
 RECOVERY_MODE=false
 
 log_info "Current stable version: ${STABLE}"
+
+# Defer cleanly if origin/dev moved ahead while build/test steps were running
+if [[ "$HEAD_COMMIT" != "$ORIGIN_DEV_COMMIT" ]] && git merge-base --is-ancestor "$HEAD_COMMIT" "$ORIGIN_DEV_COMMIT" 2>/dev/null; then
+  log_warn "origin/dev advanced (${HEAD_COMMIT:0:8} -> ${ORIGIN_DEV_COMMIT:0:8}); skipping superseded dev release"
+  echo "released=false" >> "${GITHUB_OUTPUT:-/dev/null}"
+  exit 0
+fi
 
 if [[ "$CURRENT_VERSION" =~ $DEV_VERSION_REGEX ]] && { [[ "$HEAD_SUBJECT" == "$CURRENT_RELEASE_SUBJECT" ]] || [[ "$HEAD_SUBJECT" == "$LEGACY_CURRENT_RELEASE_SUBJECT" ]]; }; then
   VERSION="$CURRENT_VERSION"
@@ -58,7 +68,6 @@ if [[ "$CURRENT_VERSION" =~ $DEV_VERSION_REGEX ]] && { [[ "$HEAD_SUBJECT" == "$C
 
   if git rev-parse "${CURRENT_TAG}" >/dev/null 2>&1; then
     TAG_COMMIT=$(git rev-parse "${CURRENT_TAG}^{commit}")
-    HEAD_COMMIT=$(git rev-parse HEAD)
     if [[ "$TAG_COMMIT" != "$HEAD_COMMIT" ]]; then
       log_error "Tag ${CURRENT_TAG} exists but does not point to HEAD"
       exit 1
@@ -73,25 +82,45 @@ else
   LATEST_DEV=$(git tag -l "v${STABLE}-dev.*" --sort=-v:refname | head -1 || echo "")
   PREVIOUS_DEV_TAG="$LATEST_DEV"
 
-  # Calculate next dev number
-  if [ -z "$LATEST_DEV" ]; then
-    DEV_NUM=1
-    log_info "No existing dev tags for ${STABLE}, starting at dev.1"
-  else
-    DEV_NUM=$(echo "$LATEST_DEV" | sed 's/.*dev\.\([0-9]*\)/\1/')
+  MAX_DEV_NUM=0
+  if [ -n "$LATEST_DEV" ]; then
+    GIT_DEV_NUM=$(echo "$LATEST_DEV" | sed 's/.*dev\.\([0-9]*\)/\1/')
+    if [[ "$GIT_DEV_NUM" =~ ^[0-9]+$ ]] && [ "$GIT_DEV_NUM" -gt "$MAX_DEV_NUM" ]; then
+      MAX_DEV_NUM="$GIT_DEV_NUM"
+    fi
+  fi
+
+  # Also check published npm versions so untagged npm publishes are never reused
+  LATEST_NPM_DEV=$(npm view "${PACKAGE_NAME}" versions --json 2>/dev/null | \
+    jq -r --arg prefix "${STABLE}-dev." 'if type == "array" then .[] elif type == "string" then . else empty end | select(startswith($prefix)) | ltrimstr($prefix)' 2>/dev/null | \
+    grep -E '^[0-9]+$' | sort -n | tail -1 || echo "")
+  if [ -n "$LATEST_NPM_DEV" ] && [ "$LATEST_NPM_DEV" -gt "$MAX_DEV_NUM" ]; then
+    MAX_DEV_NUM="$LATEST_NPM_DEV"
+  fi
+
+  # Also check package.json in case a prior release commit landed without a tag
+  if [[ "$CURRENT_VERSION" =~ $DEV_VERSION_REGEX ]]; then
+    PKG_DEV_NUM="${CURRENT_VERSION##*-dev.}"
+    if [[ "$PKG_DEV_NUM" =~ ^[0-9]+$ ]] && [ "$PKG_DEV_NUM" -gt "$MAX_DEV_NUM" ]; then
+      MAX_DEV_NUM="$PKG_DEV_NUM"
+    fi
+  fi
+
+  DEV_NUM=$((MAX_DEV_NUM + 1))
+  while git rev-parse "v${STABLE}-dev.${DEV_NUM}" >/dev/null 2>&1 || npm view "${PACKAGE_NAME}@${STABLE}-dev.${DEV_NUM}" version >/dev/null 2>&1; do
+    log_warn "Version ${STABLE}-dev.${DEV_NUM} already exists, advancing"
     DEV_NUM=$((DEV_NUM + 1))
-    log_info "Latest dev tag: ${LATEST_DEV}, incrementing to dev.${DEV_NUM}"
+  done
+
+  if [ "$MAX_DEV_NUM" -eq 0 ]; then
+    log_info "No existing dev versions for ${STABLE}, starting at dev.${DEV_NUM}"
+  else
+    log_info "Highest existing dev number: ${MAX_DEV_NUM}, incrementing to dev.${DEV_NUM}"
   fi
 
   VERSION="${STABLE}-dev.${DEV_NUM}"
   CURRENT_TAG="v${VERSION}"
   log_info "New version: ${VERSION}"
-
-  # Check if tag already exists (safety check)
-  if git rev-parse "${CURRENT_TAG}" >/dev/null 2>&1; then
-    log_error "Tag ${CURRENT_TAG} already exists!"
-    exit 1
-  fi
 
   # Update package.json
   npm version "$VERSION" --no-git-tag-version
@@ -105,13 +134,27 @@ else
   git add package.json
   git commit -m "chore(release): ${VERSION}"
   log_info "Created release commit"
-
-  # Create tag
-  git tag "${CURRENT_TAG}"
-  log_info "Created tag ${CURRENT_TAG}"
 fi
 
-PACKAGE_NAME=$(jq -r '.name' package.json)
+# Push release commit to dev BEFORE npm publish so concurrent merges fail before burning an npm version
+if git merge-base --is-ancestor HEAD origin/dev >/dev/null 2>&1; then
+  log_info "origin/dev already contains release commit"
+else
+  if ! git push origin HEAD:dev; then
+    if git fetch origin dev 2>/dev/null; then
+      NEW_ORIGIN_DEV=$(git rev-parse origin/dev)
+      if [[ "$HEAD_COMMIT" != "$NEW_ORIGIN_DEV" ]] && git merge-base --is-ancestor "$HEAD_COMMIT" "$NEW_ORIGIN_DEV" 2>/dev/null; then
+        log_warn "origin/dev advanced concurrently before push (${HEAD_COMMIT:0:8} -> ${NEW_ORIGIN_DEV:0:8}); skipping superseded dev release"
+        echo "released=false" >> "${GITHUB_OUTPUT:-/dev/null}"
+        exit 0
+      fi
+    fi
+    log_error "Failed to push release commit to origin/dev"
+    exit 1
+  fi
+  log_info "Pushed release commit to origin/dev"
+fi
+
 if npm view "${PACKAGE_NAME}@${VERSION}" version >/dev/null 2>&1; then
   log_info "npm already has ${PACKAGE_NAME}@${VERSION}, skipping publish"
 else
@@ -119,11 +162,9 @@ else
   log_info "Published to npm with @dev tag"
 fi
 
-if git merge-base --is-ancestor HEAD origin/dev >/dev/null 2>&1; then
-  log_info "origin/dev already contains release commit"
-else
-  git push origin HEAD:dev
-  log_info "Pushed release commit to origin/dev"
+if ! git rev-parse "${CURRENT_TAG}" >/dev/null 2>&1; then
+  git tag "${CURRENT_TAG}"
+  log_info "Created tag ${CURRENT_TAG}"
 fi
 
 if git ls-remote --exit-code --tags origin "refs/tags/${CURRENT_TAG}" >/dev/null 2>&1; then
