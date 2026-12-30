@@ -1,9 +1,127 @@
 import { describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 
 function resolvePath(relativePath: string) {
   return path.resolve(import.meta.dir, relativePath);
+}
+
+function writeExecutable(filePath: string, content: string) {
+  fs.writeFileSync(filePath, content, { mode: 0o755 });
+}
+
+function buildSanitizedEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const sanitized: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith('GIT_')) {
+      sanitized[key] = value;
+    }
+  }
+  return {
+    ...sanitized,
+    GIT_AUTHOR_NAME: 'Test User',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test User',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+    ...extra,
+  };
+}
+
+function setupDevReleaseHarness(options: { npmVersionsJson: string; advanceOriginDev?: boolean }) {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccs-dev-release-test-'));
+  const remoteDir = path.join(rootDir, 'remote.git');
+  const workDir = path.join(rootDir, 'work');
+  const binDir = path.join(rootDir, 'bin');
+  const logFile = path.join(rootDir, 'calls.log');
+  const outputFile = path.join(rootDir, 'github-output.txt');
+
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(logFile, '');
+  fs.writeFileSync(outputFile, '');
+
+  const gitEnv = buildSanitizedEnv();
+
+  execFileSync('git', ['init', '--bare', remoteDir], { env: gitEnv });
+  execFileSync('git', ['clone', remoteDir, workDir], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'checkout', '-b', 'main'], { env: gitEnv });
+
+  fs.writeFileSync(
+    path.join(workDir, 'package.json'),
+    JSON.stringify({ name: '@kaitranntt/ccs', version: '1.0.0' }, null, 2) + '\n'
+  );
+  execFileSync('git', ['-C', workDir, 'add', 'package.json'], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'commit', '-m', 'chore: init'], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'tag', 'v1.0.0'], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'push', '-u', 'origin', 'main', '--tags'], { env: gitEnv });
+
+  execFileSync('git', ['-C', workDir, 'checkout', '-b', 'dev'], { env: gitEnv });
+  fs.writeFileSync(path.join(workDir, 'feature.txt'), 'dev-1\n');
+  execFileSync('git', ['-C', workDir, 'add', 'feature.txt'], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'commit', '-m', 'feat: first'], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'tag', 'v1.0.0-dev.1'], { env: gitEnv });
+  fs.writeFileSync(path.join(workDir, 'feature.txt'), 'dev-2\n');
+  execFileSync('git', ['-C', workDir, 'add', 'feature.txt'], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'commit', '-m', 'feat: second'], { env: gitEnv });
+  execFileSync('git', ['-C', workDir, 'push', '-u', 'origin', 'dev', '--tags'], { env: gitEnv });
+
+  if (options.advanceOriginDev) {
+    const otherDir = path.join(rootDir, 'other');
+    execFileSync('git', ['clone', '--branch', 'dev', remoteDir, otherDir], { env: gitEnv });
+    fs.writeFileSync(path.join(otherDir, 'feature.txt'), 'dev-3\n');
+    execFileSync('git', ['-C', otherDir, 'add', 'feature.txt'], { env: gitEnv });
+    execFileSync('git', ['-C', otherDir, 'commit', '-m', 'feat: newer'], { env: gitEnv });
+    execFileSync('git', ['-C', otherDir, 'push', 'origin', 'dev'], { env: gitEnv });
+  }
+
+  writeExecutable(
+    path.join(binDir, 'npm'),
+    `#!/bin/bash
+set -euo pipefail
+echo "npm:$*" >> "${logFile}"
+case "\${1:-}" in
+  view)
+    if [[ "\${2:-}" == *@* ]] && [[ "\${3:-}" == "version" ]]; then
+      ver="\${2##*@}"
+      if printf '%s' '${options.npmVersionsJson}' | jq -e --arg v "$ver" 'index($v) != null' >/dev/null 2>&1; then
+        echo "$ver"
+        exit 0
+      fi
+      exit 1
+    fi
+    if [[ "\${3:-}" == "versions" ]]; then
+      printf '%s\\n' '${options.npmVersionsJson}'
+      exit 0
+    fi
+    exit 1
+    ;;
+  version)
+    ver="$2"
+    tmp=$(mktemp)
+    jq --arg v "$ver" '.version = $v' package.json > "$tmp"
+    mv "$tmp" package.json
+    ;;
+  publish)
+    echo "origin-dev-at-publish:$(git ls-remote origin refs/heads/dev | awk '{print $1}')" >> "${logFile}"
+    echo "head-at-publish:$(git rev-parse HEAD)" >> "${logFile}"
+    ;;
+esac
+`
+  );
+
+  writeExecutable(
+    path.join(binDir, 'gh'),
+    `#!/bin/bash
+set -euo pipefail
+echo "gh:$*" >> "${logFile}"
+if [[ "\${1:-}" == "release" ]] && [[ "\${2:-}" == "view" ]]; then
+  exit 1
+fi
+`
+  );
+
+  return { rootDir, remoteDir, workDir, binDir, logFile, outputFile };
 }
 
 describe('dev release workflow', () => {
@@ -74,5 +192,173 @@ describe('dev release workflow', () => {
     expect(packageJson.name).toBe('@kaitranntt/ccs');
     expect(packageJson.publishConfig).toEqual({ access: 'public' });
     expect(script).toContain('npm publish --tag dev --access public');
+  });
+
+  test('skips untagged npm dev versions and pushes dev branch before npm publish', () => {
+    const scriptPath = resolvePath('../../../../scripts/dev-release.sh');
+    const harness = setupDevReleaseHarness({
+      npmVersionsJson: JSON.stringify(['1.0.0', '1.0.0-dev.1', '1.0.0-dev.2']),
+    });
+
+    try {
+      execFileSync('bash', [scriptPath], {
+        cwd: harness.workDir,
+        env: buildSanitizedEnv({
+          NO_COLOR: '1',
+          PATH: `${harness.binDir}:${process.env.PATH ?? ''}`,
+          GITHUB_OUTPUT: harness.outputFile,
+        }),
+        stdio: 'pipe',
+      });
+
+      const log = fs.readFileSync(harness.logFile, 'utf8');
+      const output = fs.readFileSync(harness.outputFile, 'utf8');
+      const pkg = JSON.parse(fs.readFileSync(path.join(harness.workDir, 'package.json'), 'utf8'));
+
+      expect(pkg.version).toBe('1.0.0-dev.3');
+      expect(output).toContain('version=1.0.0-dev.3');
+      expect(output).toContain('released=true');
+      expect(log).toContain('npm:publish --tag dev --access public');
+
+      const originMatch = log.match(/^origin-dev-at-publish:([0-9a-f]+)$/m);
+      const headMatch = log.match(/^head-at-publish:([0-9a-f]+)$/m);
+      expect(originMatch?.[1]).toBeTruthy();
+      expect(originMatch?.[1]).toBe(headMatch?.[1]);
+
+      const remoteTags = execFileSync('git', ['-C', harness.remoteDir, 'tag', '-l'], {
+        env: buildSanitizedEnv(),
+        encoding: 'utf8',
+      });
+      expect(remoteTags).toContain('v1.0.0-dev.3');
+    } finally {
+      fs.rmSync(harness.rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('skips cleanly without publishing when origin/dev advances ahead of HEAD', () => {
+    const scriptPath = resolvePath('../../../../scripts/dev-release.sh');
+    const harness = setupDevReleaseHarness({
+      npmVersionsJson: JSON.stringify(['1.0.0', '1.0.0-dev.1']),
+      advanceOriginDev: true,
+    });
+
+    try {
+      execFileSync('bash', [scriptPath], {
+        cwd: harness.workDir,
+        env: buildSanitizedEnv({
+          NO_COLOR: '1',
+          PATH: `${harness.binDir}:${process.env.PATH ?? ''}`,
+          GITHUB_OUTPUT: harness.outputFile,
+        }),
+        stdio: 'pipe',
+      });
+
+      const log = fs.readFileSync(harness.logFile, 'utf8');
+      const output = fs.readFileSync(harness.outputFile, 'utf8');
+
+      expect(output).toContain('released=false');
+      expect(log).not.toContain('npm:publish');
+    } finally {
+      fs.rmSync(harness.rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('fails loudly without publishing when git push fails and origin/dev did not advance', () => {
+    const scriptPath = resolvePath('../../../../scripts/dev-release.sh');
+    const harness = setupDevReleaseHarness({
+      npmVersionsJson: JSON.stringify(['1.0.0', '1.0.0-dev.1']),
+    });
+
+    try {
+      writeExecutable(
+        path.join(harness.remoteDir, 'hooks', 'pre-receive'),
+        '#!/bin/bash\necho "protected branch rejection" >&2\nexit 1\n'
+      );
+
+      let exitStatus = 0;
+      try {
+        execFileSync('bash', [scriptPath], {
+          cwd: harness.workDir,
+          env: buildSanitizedEnv({
+            NO_COLOR: '1',
+            PATH: `${harness.binDir}:${process.env.PATH ?? ''}`,
+            GITHUB_OUTPUT: harness.outputFile,
+          }),
+          stdio: 'pipe',
+        });
+      } catch (err) {
+        exitStatus = (err as { status?: number }).status ?? 1;
+      }
+
+      const log = fs.readFileSync(harness.logFile, 'utf8');
+      expect(exitStatus).not.toBe(0);
+      expect(log).not.toContain('npm:publish');
+    } finally {
+      fs.rmSync(harness.rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test('defers cleanly without publishing when origin/dev advances right before git push', () => {
+    const scriptPath = resolvePath('../../../../scripts/dev-release.sh');
+    const harness = setupDevReleaseHarness({
+      npmVersionsJson: JSON.stringify(['1.0.0', '1.0.0-dev.1']),
+    });
+
+    try {
+      const sanitizedEnv = buildSanitizedEnv();
+      const otherDir = path.join(harness.rootDir, 'racer');
+      const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+      execFileSync(realGit, ['clone', '--branch', 'dev', harness.remoteDir, otherDir], {
+        env: sanitizedEnv,
+      });
+      fs.writeFileSync(path.join(otherDir, 'feature.txt'), 'racer\n');
+      execFileSync(realGit, ['-C', otherDir, 'add', 'feature.txt'], { env: sanitizedEnv });
+      execFileSync(
+        realGit,
+        [
+          '-C',
+          otherDir,
+          '-c',
+          'user.name=Racer',
+          '-c',
+          'user.email=racer@example.com',
+          'commit',
+          '-m',
+          'feat: concurrent merge',
+        ],
+        { env: sanitizedEnv }
+      );
+
+      // Git wrapper pushes racer commit right before dev-release.sh executes `git push origin HEAD:dev`
+      const racerPushedMarker = path.join(harness.rootDir, 'racer-pushed');
+      writeExecutable(
+        path.join(harness.binDir, 'git'),
+        `#!/bin/bash
+set -euo pipefail
+if [[ "\${1:-}" == "push" ]] && [[ "\${2:-}" == "origin" ]] && [[ "\${3:-}" == "HEAD:dev" ]] && [[ ! -f "${racerPushedMarker}" ]]; then
+  touch "${racerPushedMarker}"
+  "${realGit}" -C "${otherDir}" push origin dev >/dev/null 2>&1
+fi
+exec "${realGit}" "$@"
+`
+      );
+
+      execFileSync('bash', [scriptPath], {
+        cwd: harness.workDir,
+        env: buildSanitizedEnv({
+          NO_COLOR: '1',
+          PATH: `${harness.binDir}:${process.env.PATH ?? ''}`,
+          GITHUB_OUTPUT: harness.outputFile,
+        }),
+        stdio: 'pipe',
+      });
+
+      const log = fs.readFileSync(harness.logFile, 'utf8');
+      const output = fs.readFileSync(harness.outputFile, 'utf8');
+      expect(output).toContain('released=false');
+      expect(log).not.toContain('npm:publish');
+    } finally {
+      fs.rmSync(harness.rootDir, { recursive: true, force: true });
+    }
   });
 });
