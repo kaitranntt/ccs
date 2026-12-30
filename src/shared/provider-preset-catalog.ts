@@ -32,6 +32,7 @@ export const PROVIDER_PRESET_IDS = [
   'runcrate',
   'obscurifyai',
   'cloudgpu',
+  'nexroute',
 ] as const;
 
 export type ProviderPresetId = (typeof PROVIDER_PRESET_IDS)[number];
@@ -400,6 +401,20 @@ const RAW_PROVIDER_PRESET_DEFINITIONS: readonly ProviderPresetDefinition[] = [
     defaultModel: 'deepseek-v4.1-flash',
     apiKeyPlaceholder: 'sk-...',
     apiKeyHint: 'Create an API key at cloudgpu.app/api/console',
+    category: 'alternative',
+    requiresApiKey: true,
+    badge: 'OpenAI-compatible',
+  },
+  {
+    id: 'nexroute',
+    name: 'NexRoute',
+    description:
+      'OpenAI-compatible API for open-weight models such as gpt-oss-120b, GLM and Qwen via nexroute.run/v1',
+    baseUrl: 'https://nexroute.run/v1',
+    defaultProfileName: 'nexroute',
+    defaultModel: 'gpt-oss-120b',
+    apiKeyPlaceholder: 'sk-live-...',
+    apiKeyHint: 'Create an API key in the NexRoute dashboard at nexroute.run',
     category: 'alternative',
     requiresApiKey: true,
     badge: 'OpenAI-compatible',
